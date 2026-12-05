@@ -29,3 +29,4 @@ class DraftArticle:
     image_provider: str = ""
     external_research: ExternalResearch | None = None
     published_date: datetime | None = None
+    publisher_text: str = ""

@@ -92,6 +92,24 @@ def test_known_publisher_publication_year_is_supported_metadata() -> None:
     assert _numerical_warnings(warnings) == []
 
 
+def test_publisher_text_overrides_derived_numbers_and_retains_written_fraction():
+    article = _article('Study', 'https://publisher.example/study', facts=['The study covers 99% of species.'])
+    article.publisher_text = 'The study covers 91% of species. More than three-quarters of major food crop types depend partly on pollination.'
+    text = _newsletter_story('Study', 'The study covers 91% of species. Over 75% of major food crop types depend partly on pollination.', article.canonical_url)
+    assert _numerical_warnings(validate_newsletter_draft(text, [article])) == []
+    warnings = validate_newsletter_draft(text.replace('91%', '99%'), [article])
+    assert any('99%' in warning for warning in _numerical_warnings(warnings))
+
+
+def test_dateline_cannot_establish_signature_date_and_explicit_source_can():
+    from research_automation.pipeline.draft_validation import signature_date_warnings
+    item = _article('Agreement', 'https://publisher.example/story', facts=['Bangkok, 14 October 2026. A newly signed agreement targets financing.'])
+    claim = 'The parties signed an agreement on October 14, 2026 in Bangkok.'
+    assert signature_date_warnings(claim, item)
+    item.factual_points = ['The parties signed an agreement on 14 October 2026.']
+    assert signature_date_warnings(claim, item) == []
+
+
 def test_unmatched_numerical_claim_produces_advisory_warning() -> None:
     article = _article(
         "Egypt battery facility",

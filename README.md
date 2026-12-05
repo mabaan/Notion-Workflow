@@ -16,6 +16,12 @@ Research Notes into newsletter and social drafts. The feature defaults to off.
 See [research fallback and editorial depth](docs/external_research.md) for budgets,
 provenance, preview, individual-record backfill and reference measurements.
 
+Optional [newsletter factual verification](docs/editorial_verification.md) batches
+the whole draft into one evidence review and can apply one targeted correction
+followed by a mandatory recheck. It defaults to off and preserves a saved
+newsletter when review fails or remains unresolved. Human editorial acceptance
+is still required.
+
 Run the synthetic AGBI/IsDB/IFAD demonstration entirely offline.
 
 ```powershell

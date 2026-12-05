@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from research_automation.pipeline.draft_validation import (
     validate_newsletter_images,
     validate_social_draft,
 )
+from research_automation.pipeline.editorial_review import review_newsletter
 from research_automation.pipeline.external_research import ExternalResearchService
 from research_automation.pipeline.images import (
     ArticleImageResolver,
@@ -169,20 +171,27 @@ def main(argv: list[str] | None = None) -> None:
             week_end,
             format_newsletter_articles_for_prompt(newsletter_articles),
         )
-        newsletter_draft = inject_story_images(newsletter_draft, newsletter_articles)
+        editorial = review_newsletter(newsletter_draft, newsletter_articles, settings, llm_client)
+        newsletter_draft = inject_story_images(editorial.content, newsletter_articles)
         newsletter_warnings = [
             *validate_newsletter_draft(newsletter_draft, newsletter_articles),
             *validate_newsletter_images(newsletter_articles),
+            *editorial.warnings,
         ]
         print_validation_warnings("Newsletter", newsletter_warnings)
-        replace_generated_section(
-            notion,
-            weekly_pages.newsletter_id,
-            "newsletter_draft",
-            newsletter_draft,
-        )
-        mark_newsletter_ready_for_review(notion, weekly_pages.newsletter_id)
-        print(f"Newsletter draft updated with {len(newsletter_articles)} approved articles.")
+        if settings.newsletter_semantic_verification_enabled:
+            report_path = settings.local_state_path.parent / '.preview' / 'weekly_drafts' / f'{week_start}_editorial_review.json'
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(json.dumps(editorial.to_dict(), indent=2, ensure_ascii=False), encoding='utf-8')
+            print(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}; report: {report_path}')
+        if editorial.may_replace_saved_draft:
+            replace_generated_section(
+                notion, weekly_pages.newsletter_id, "newsletter_draft", newsletter_draft,
+            )
+            mark_newsletter_ready_for_review(notion, weekly_pages.newsletter_id)
+            print(f"Newsletter draft updated with {len(newsletter_articles)} approved articles.")
+        else:
+            print('Newsletter requires human review. Existing newsletter content and review status were preserved.')
     else:
         print("No newsletter-approved articles found for the current week.")
 
@@ -297,10 +306,18 @@ def _run_preview(
             week.end.isoformat(),
             format_newsletter_articles_for_prompt(newsletter_articles),
         )
+        editorial = review_newsletter(newsletter_draft, newsletter_articles, settings, llm_client)
+        newsletter_draft = editorial.content
+        if settings.newsletter_semantic_verification_enabled:
+            review_path = preview_dir / 'newsletter_editorial_review.json'
+            review_path.write_text(json.dumps(editorial.to_dict(), indent=2, ensure_ascii=False), encoding='utf-8')
+            created_paths.append(review_path)
+            output(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}')
         newsletter_warnings = validate_newsletter_draft(
             newsletter_draft,
             newsletter_articles,
         )
+        newsletter_warnings.extend(editorial.warnings)
         newsletter_path = preview_dir / (
             "newsletter_evidence_preview.md"
             if refresh_evidence
@@ -410,6 +427,7 @@ def _refresh_preview_evidence(
         if research_service is not None:
             research_service.research(article)
         draft_article.external_research = article.external_research
+        draft_article.publisher_text = article.article_text
 
         enrichment_error = ""
         try:
@@ -477,6 +495,7 @@ def _copy_refreshed_evidence(source: DraftArticle, target: DraftArticle) -> None
     target.evidence_retrieval_status = source.evidence_retrieval_status
     target.resolved_publisher_url = source.resolved_publisher_url
     target.external_research = source.external_research
+    target.publisher_text = source.publisher_text
 
 
 def _source_limitation(

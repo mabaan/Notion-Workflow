@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 import scripts.run_weekly_drafts_local as weekly_drafts
-
 from research_automation.config import Settings
 from research_automation.models.article import EnrichedArticle
 from research_automation.models.draft import DraftArticle
@@ -132,6 +131,41 @@ class ReadOnlyNotion:
 
     def delete_block(self, *args, **kwargs):
         raise AssertionError("preview must not delete Notion blocks")
+
+
+def test_semantic_failure_protects_newsletter_and_preserves_social_generation(monkeypatch, tmp_path):
+    settings = Settings(local_state_path=tmp_path / 'state', newsletter_semantic_verification_enabled=True)
+    item = DraftArticle('Supported project', 'Publisher', 'https://publisher.example/story',
+                        factual_points=['The project remains proposed.'], evidence_retrieval_status='extracted')
+    pages = SimpleNamespace(dataset_meeting_id='dataset', newsletter_id='newsletter', social_media_id='social',
+                            week=SimpleNamespace(start=date(2026, 10, 12), end=date(2026, 10, 16)))
+    writes = []
+    statuses = []
+
+    class FakeLlm:
+        def __init__(self, **kwargs):
+            pass
+        def generate_newsletter_draft(self, *args):
+            return _valid_newsletter([item])
+        def generate_social_media_draft(self, *args):
+            return _valid_social([item])
+        def review_newsletter_editorial(self, *args, **kwargs):
+            raise ValueError('Malformed verifier response')
+
+    monkeypatch.setattr(weekly_drafts, 'load_settings', lambda: settings)
+    monkeypatch.setattr(weekly_drafts, 'NotionClient', lambda **kwargs: object())
+    monkeypatch.setattr(weekly_drafts, 'ensure_current_weekly_pages', lambda *args: pages)
+    monkeypatch.setattr(weekly_drafts, 'load_weekly_draft_articles', lambda *args: [item])
+    monkeypatch.setattr(weekly_drafts, 'ArticleImageResolver', lambda *args: SimpleNamespace(resolve_articles=lambda *args: None))
+    monkeypatch.setattr(weekly_drafts, 'LlmClient', FakeLlm)
+    monkeypatch.setattr(weekly_drafts, 'replace_generated_section', lambda notion, page, *args: writes.append(page))
+    monkeypatch.setattr(weekly_drafts, 'mark_newsletter_ready_for_review', lambda *args: statuses.append('newsletter'))
+    monkeypatch.setattr(weekly_drafts, 'mark_social_media_ready', lambda *args: statuses.append('social'))
+    weekly_drafts.main([])
+    assert writes == ['social']
+    assert statuses == ['social']
+    report = tmp_path / '.preview/weekly_drafts/2026-10-12_editorial_review.json'
+    assert 'requires_human_review' in report.read_text(encoding='utf-8')
 
 
 def _preview_article(index: int, relevance: int, *, with_notes: bool = True):

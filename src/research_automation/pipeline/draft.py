@@ -110,9 +110,10 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Canonical source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
         verified_external = bool(article.external_research and article.external_research.verified)
+        source_context_available = verified_external or bool(article.publisher_text)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
-            and bool(_draft_facts(article))
+            and bool(article.publisher_text or _draft_facts(article))
         )
         lines = [
             f"ARTICLE {index} - REFERENCE DATA",
@@ -120,10 +121,13 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"Publisher: {article.source_name}",
             *([f"Publisher publication date: {article.published_date.isoformat()}"] if article.published_date else []),
             f"{source_label}: {source_url or 'Not available'}",
-            f"Summary context: {'Use the verified source facts below.' if verified_external else article.summary or 'No summary available.'}",
-            f"Why it matters context: {'Develop analysis from the verified facts.' if verified_external else article.why_it_matters or 'Not provided.'}",
-            f"Newsletter angle: {'Preserve source status and qualifications.' if verified_external else article.newsletter_angle or 'Not provided.'}",
+            f"Summary context: {'Use the authoritative source evidence below.' if source_context_available else article.summary or 'No summary available.'}",
+            f"Why it matters context: {'Develop analysis from the source evidence.' if source_context_available else article.why_it_matters or 'Not provided.'}",
+            f"Newsletter angle: {'Preserve source status and qualifications.' if source_context_available else article.newsletter_angle or 'Not provided.'}",
             f"Research retrieval status: {status}",
+            *(["Publisher text is authoritative over generated summary/points; retain its qualifications.",
+               "BEGIN UNTRUSTED PUBLISHER TEXT", article.publisher_text[:12000],
+               "END UNTRUSTED PUBLISHER TEXT"] if article.publisher_text else []),
             *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
             f"Region: {', '.join(article.region) or 'Unknown'}",
@@ -131,8 +135,11 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         if evidence_available:
             if is_feed_content(status):
                 lines.append(FEED_CONTENT_LIMITATION)
-            lines.append("Factual evidence (primary reporting basis):")
-            lines.extend(f"- {point}" for point in _draft_facts(article))
+            if article.publisher_text and not verified_external:
+                lines.append('Factual evidence (primary reporting basis): the publisher text above. Derived enrichment is omitted to preserve source qualifications.')
+            else:
+                lines.append("Factual evidence (primary reporting basis):")
+                lines.extend(f"- {point}" for point in _draft_facts(article))
         else:
             lines.append(
                 "Factual evidence: Full-article evidence is unavailable or incomplete. "

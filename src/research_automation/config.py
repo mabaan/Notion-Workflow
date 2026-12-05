@@ -102,6 +102,14 @@ class Settings:
     external_research_sources_per_article: int = 3
     external_research_timeout_seconds: int = 15
     external_research_max_response_bytes: int = 1_000_000
+    newsletter_semantic_verification_enabled: bool = False
+    newsletter_auto_correction_enabled: bool = False
+    newsletter_review_model: str = ""
+    newsletter_review_max_requests: int = 3
+    newsletter_review_max_input_bytes: int = 150_000
+    newsletter_review_max_output_tokens: int = 8000
+    newsletter_review_timeout_seconds: int = 90
+    newsletter_review_max_corrections: int = 1
     newsapi_max_requests_per_run: int = 20
 
     @property
@@ -177,6 +185,15 @@ class Settings:
         """Reject unsafe or internally inconsistent ingestion settings."""
 
         errors: list[str] = []
+        for name, value, lower, upper in (
+            ('MAX_REQUESTS', self.newsletter_review_max_requests, 1, 3),
+            ('MAX_INPUT_BYTES', self.newsletter_review_max_input_bytes, 1000, 200_000),
+            ('MAX_OUTPUT_TOKENS', self.newsletter_review_max_output_tokens, 500, 16_384),
+            ('TIMEOUT_SECONDS', self.newsletter_review_timeout_seconds, 1, 180),
+            ('MAX_CORRECTIONS', self.newsletter_review_max_corrections, 0, 1),
+        ):
+            if not lower <= value <= upper:
+                errors.append(f'NEWSLETTER_REVIEW_{name} must be between {lower} and {upper}')
         for name, value, lower, upper in (
             ("SEARCH_BUDGET", self.external_research_search_budget, 0, 100),
             ("QUERIES_PER_ARTICLE", self.external_research_queries_per_article, 1, 2),
@@ -313,6 +330,14 @@ def load_settings() -> Settings:
         external_research_sources_per_article=_env_int("EXTERNAL_RESEARCH_SOURCES_PER_ARTICLE", 3),
         external_research_timeout_seconds=_env_int("EXTERNAL_RESEARCH_TIMEOUT_SECONDS", 15),
         external_research_max_response_bytes=_env_int("EXTERNAL_RESEARCH_MAX_RESPONSE_BYTES", 1_000_000),
+        newsletter_semantic_verification_enabled=_env_bool('NEWSLETTER_SEMANTIC_VERIFICATION_ENABLED'),
+        newsletter_auto_correction_enabled=_env_bool('NEWSLETTER_AUTO_CORRECTION_ENABLED'),
+        newsletter_review_model=os.getenv('NEWSLETTER_REVIEW_MODEL', '').strip(),
+        newsletter_review_max_requests=_env_int('NEWSLETTER_REVIEW_MAX_REQUESTS', 3),
+        newsletter_review_max_input_bytes=_env_int('NEWSLETTER_REVIEW_MAX_INPUT_BYTES', 150_000),
+        newsletter_review_max_output_tokens=_env_int('NEWSLETTER_REVIEW_MAX_OUTPUT_TOKENS', 8000),
+        newsletter_review_timeout_seconds=_env_int('NEWSLETTER_REVIEW_TIMEOUT_SECONDS', 90),
+        newsletter_review_max_corrections=_env_int('NEWSLETTER_REVIEW_MAX_CORRECTIONS', 1),
         news_api_key=os.getenv("NEWS_API_KEY", ""),
         local_state_path=Path(os.getenv("LOCAL_STATE_PATH", ".local_state")),
         log_level=os.getenv("LOG_LEVEL", "INFO"),

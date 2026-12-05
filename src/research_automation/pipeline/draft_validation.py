@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
@@ -127,6 +128,7 @@ def validate_generated_draft(
         warnings.extend(_number_warnings(story, section, article, draft_kind))
         if draft_kind == "newsletter":
             warnings.extend(_editorial_warnings(story, section))
+            warnings.extend(f'{story}: {warning}' for warning in signature_date_warnings(section, article))
         warnings.extend(_status_warnings(story, section, article, draft_kind))
 
     return warnings
@@ -262,7 +264,7 @@ def _number_warnings(
     draft_kind: DraftKind,
 ) -> list[str]:
     research = article.external_research
-    evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else "\n".join([*article.factual_points, article.summary])
+    evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else article.publisher_text or "\n".join([*article.factual_points, article.summary])
     if article.published_date:
         evidence += '\nPublisher publication date: ' + article.published_date.strftime('%B %d, %Y')
     supported = _numeric_claims(evidence)
@@ -284,6 +286,7 @@ def _number_warnings(
 def _numeric_claims(text: str) -> list[NumericClaim]:
     claims: list[NumericClaim] = []
     without_urls = _URL_RE.sub(" ", text or "")
+    without_urls = re.sub(r'\bthree[- ]quarters\b', '75%', without_urls, flags=re.IGNORECASE)
     without_dates = _DATE_RE.sub(
         lambda match: _append_date_claim(claims, match),
         without_urls,
@@ -565,6 +568,32 @@ def _status_warnings(story, section, article, draft_kind):
     if "does not specify individual country allocations" in evidence and re.search(r"\b(?:allocated|allocation to|beneficiaries include|received funding)\b", claims):
         warnings.append(f"{story}: country allocations are unspecified in the evidence; review beneficiary claims.")
     return warnings
+
+
+def signature_date_warnings(text: str, article: DraftArticle) -> list[str]:
+    """Require an explicit dated signature statement, beyond publication metadata."""
+
+    pattern = re.compile(
+        r'\bsigned\b[^.!?\n]{0,160}?\bon\s+'
+        r'(\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})', re.IGNORECASE,
+    )
+
+    def dates(value):
+        found = set()
+        for raw in pattern.findall(value):
+            for shape in ('%d %B %Y', '%d %b %Y', '%B %d %Y', '%b %d %Y'):
+                try:
+                    found.add(datetime.strptime(raw.replace(',', ''), shape).date())
+                    break
+                except ValueError:
+                    continue
+        return found
+
+    research = article.external_research
+    evidence = ' '.join(fact.text for fact in research.facts) if research and research.verified else article.publisher_text or ' '.join(article.factual_points)
+    if dates(text) - dates(evidence):
+        return ['A signature date lacks an explicit dated signature statement in the supplied source; distinguish it from publication or announcement timing.']
+    return []
 
 
 def _funding_qualification_warnings(label, text, article):

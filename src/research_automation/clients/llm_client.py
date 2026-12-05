@@ -60,6 +60,7 @@ class LlmClient:
     prompt_directory: Path
     company_topics: tuple[str, ...] = ()
     client: OpenAI = field(init=False)
+    last_usage: dict[str, Any] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.provider.lower() != "openai":
@@ -216,15 +217,28 @@ class LlmClient:
         template = template_path.read_text(encoding="utf-8")
         return _render_prompt(template, context)
 
-    def _generate_json(self, prompt: str, *, _disable_retries=False, _temperature=0.2, **request_options) -> dict[str, Any]:
+    def review_newsletter_editorial(self, reference_data: dict, *, max_tokens: int, timeout: int, model: str = '') -> dict:
+        return self._editorial_request('newsletter_verification.txt', reference_data, max_tokens, timeout, model)
+
+    def correct_newsletter_editorial(self, reference_data: dict, *, max_tokens: int, timeout: int, model: str = '') -> dict:
+        return self._editorial_request('newsletter_correction.txt', reference_data, max_tokens, timeout, model)
+
+    def _editorial_request(self, filename, reference_data, max_tokens, timeout, model):
+        self.last_usage = {}
+        prompt = self.render_prompt(filename, {'reference_data': json.dumps(reference_data, ensure_ascii=False)})
+        return self._generate_json(prompt, _disable_retries=True, _temperature=0.0, _model=model,
+                                   max_completion_tokens=max_tokens, timeout=timeout)
+
+    def _generate_json(self, prompt: str, *, _disable_retries=False, _temperature=0.2, _model='', **request_options) -> dict[str, Any]:
         """Request a JSON object from the model."""
 
         client = self.client.with_options(max_retries=0) if _disable_retries else self.client
+        self.last_usage = {}
         response = client.chat.completions.create(
-            model=self.model,
+            model=_model or self.model,
             response_format={"type": "json_object"},
             **request_options,
-            **self._generation_parameters(temperature=_temperature),
+            **self._generation_parameters(temperature=_temperature, model=_model),
             messages=[
                 {
                     "role": "system",
@@ -233,6 +247,10 @@ class LlmClient:
                 {"role": "user", "content": prompt},
             ],
         )
+
+        usage = getattr(response, 'usage', None)
+        if usage is not None:
+            self.last_usage = usage.model_dump()
 
         content = _coerce_string(response.choices[0].message.content).strip()
         try:
@@ -264,10 +282,10 @@ class LlmClient:
             raise ValueError("OpenAI returned an empty response.")
         return content
 
-    def _generation_parameters(self, *, temperature: float) -> dict[str, Any]:
+    def _generation_parameters(self, *, temperature: float, model: str = '') -> dict[str, Any]:
         """Use supported reasoning without incompatible sampling parameters."""
 
-        if self.model in {"gpt-6-luna", "gpt-6-sol"}:
+        if (model or self.model) in {"gpt-6-luna", "gpt-6-sol"}:
             return {"reasoning_effort": "medium"}
         return {"temperature": temperature}
 
