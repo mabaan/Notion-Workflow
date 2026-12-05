@@ -43,7 +43,9 @@ Candidates are ordered by recognized official sources, established reporting,
 then public academic institutions. The conservative source policy is defined in
 `pipeline/external_research.py`. Unknown hosts and the original URL are skipped.
 Public HTML retrieval uses the existing extractor, its 300-character adequacy
-threshold and a 12,000-character text ceiling. Access restrictions produce a
+threshold and a 12,000-character text ceiling. Explicit HTML/JSON-LD publication
+metadata accompanies source text during event verification. Paragraph boundaries
+are preserved so adjacent HTML blocks cannot fuse factual sentences. Access restrictions produce a
 failed source attempt. Search snippets supply discovery clues and establish no
 accepted factual points.
 
@@ -63,7 +65,9 @@ facts. Identical facts can retain several corroborating URLs. Fewer facts remain
 valid. Conflicting sources are quarantined and recorded for human review.
 Unknown implementation details remain unknown.
 
-Event verification still depends on a model judgment. The conservative domain
+Event verification still depends on a model judgment. Announcement dates and
+future implementation dates are evaluated separately, and additional details
+absent from the original metadata are distinguished from contradictions. The conservative domain
 policy, exact-sentence rule, English matching and date requirements can reject
 useful coverage. The extractor currently handles HTML. These limits favor a
 cautious metadata draft when research cannot establish adequate evidence.
@@ -161,7 +165,7 @@ Headings, hashtags, image markdown, source links and perspective text are exclud
 from body counts. Blank lines separate prose paragraphs, and wrapped lines stay
 in the same paragraph. Social scripts receive their existing checks.
 
-Four supplied PDFs, NL112–NL115, were reviewed locally. NL112's appended AI draft,
+Five supplied PDFs, NL112–NL116, were reviewed locally. NL112's appended AI draft,
 beginning “Welcome to this week's SOMA MATER,” was excluded. Approximate counts
 use whitespace words with PDF line-wrap hyphenation joined. Perspective counts
 combine any layout-separated prose belonging to that story.
@@ -172,12 +176,15 @@ combine any layout-separated prose belonging to that story.
 | NL113 | 229, 218, 203 | 72.2 | 125, 64, 93 |
 | NL114 | 205, 200, 219 | 69.3 | 74, 77, 79 |
 | NL115 | 175, 268, 195 | 70.9 | 89, 116, 83 |
+| NL116 regular news stories | 229, 260 | 81.5 | 77, 67 |
 
-Across 36 body paragraphs, the approximate mean is 71.1 words with a 49–101-word
-range. Twelve perspectives average 85.8 words, ranging from 64 to 125. The
+Across 42 regular-news body paragraphs, the approximate mean is 72.6 words with
+a 49–102-word range. Fourteen perspectives average 83.8 words, ranging from 64 to 125. The
 requested targets preserve the reference depth while allowing shorter articles.
 The references repeatedly connect costs, implementation, policy and regional
 business exposure across several attributed sources. Their factual claims were
-used only to assess editorial style. NL116 was listed in the brief and was not
-among the supplied files. Local PDFs and extracted full text are excluded from
+used only to assess editorial style. NL116's first item promotes a SOMA report
+using two substantive paragraphs and a report link, so its format is excluded
+from regular-news paragraph calibration. The existing targets remain appropriate.
+Local PDFs and extracted full text are excluded from
 the implementation files.

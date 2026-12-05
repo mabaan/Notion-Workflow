@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from datetime import datetime
 from urllib.parse import urljoin
 
 import httpx
@@ -33,6 +35,7 @@ class ArticleRetrievalResult:
     url_resolution_status: str
     evidence_retrieval_status: str
     article_text: str = ""
+    source_publication_date: str = ""
 
 
 @dataclass
@@ -155,6 +158,7 @@ class ArticleRetriever:
             url_resolution_status=resolution_status,
             evidence_retrieval_status="extracted",
             article_text=text[: self.max_text_chars],
+            source_publication_date=_extract_publication_date(html),
         )
 
 
@@ -251,9 +255,47 @@ def _extract_article_text(html: str, url: str) -> str:
     try:
         summary = Document(html, url=url).summary(html_partial=True)
         tree = lxml_html.fromstring(summary)
-        return tree.text_content()
+        return " ".join(tree.itertext())
     except Exception:
         return ""
+
+
+def _extract_publication_date(markup: str) -> str:
+    """Read explicit publication metadata without confusing update or event dates."""
+
+    try:
+        tree = lxml_html.fromstring(markup)
+        values = tree.xpath(
+            "//meta[@property='article:published_time' or @name='datePublished' "
+            "or @itemprop='datePublished' or @name='pubdate']/@content | "
+            "//time[@itemprop='datePublished']/@datetime"
+        )
+
+        def dates(value):
+            if isinstance(value, list):
+                return [item for entry in value for item in dates(entry)]
+            if isinstance(value, dict):
+                return [value.get('datePublished', '')] + [
+                    item for entry in value.values() if isinstance(entry, (dict, list))
+                    for item in dates(entry)
+                ]
+            return []
+
+        for script in tree.xpath("//script[@type='application/ld+json']/text()"):
+            try:
+                values.extend(dates(json.loads(script)))
+            except ValueError:
+                continue
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            try:
+                return datetime.fromisoformat(value.strip().replace('Z', '+00:00')).isoformat()
+            except ValueError:
+                continue
+    except (ValueError, etree.LxmlError):
+        return ""
+    return ""
 
 
 def _extract_canonical_url(html: str, base_url: str) -> str:

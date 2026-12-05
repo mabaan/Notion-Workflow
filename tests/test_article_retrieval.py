@@ -14,7 +14,6 @@ from research_automation.pipeline.candidate_ranking import evaluate_candidate_po
 from research_automation.sources.rss import RssSource
 from research_automation.utils.hashing import build_url_hash
 
-
 NOW = datetime(2026, 10, 14, tzinfo=UTC)
 GOOGLE_URL = "https://news.google.com/rss/articles/example"
 PUBLISHER_URL = "https://publisher.example/news/battery-project"
@@ -243,3 +242,28 @@ def test_retrieval_runs_only_for_the_bounded_shortlist() -> None:
     )
 
     assert len(retrieved) == 1
+
+
+def test_retrieval_preserves_adjacent_paragraph_boundaries_and_publication_metadata():
+    body = (
+        '<html><head><meta property="article:published_time" content="2026-10-13T08:00:00Z"></head>'
+        '<body><article><p>The agreement targets up to $750 million in co-financing.</p>'
+        '<p>The institutions are developing an action plan for agriculture, water access and rural finance.</p>'
+        '<p>The partnership intends to support businesses and infrastructure while preserving the target status. '
+        'Country allocations and individual project schedules have not been announced in this statement.</p>'
+        '</article></body></html>'
+    )
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(
+        200, headers={"content-type": "text/html"}, text=body,
+    )))
+    article = Article("Financing agreement", PUBLISHER_URL, PUBLISHER_URL, "Publisher", "publisher")
+    result = ArticleRetriever(client=client).retrieve(article)
+    assert result.evidence_retrieval_status == "extracted"
+    assert "co-financing. The institutions" in result.article_text
+    assert result.source_publication_date == "2026-10-13T08:00:00+00:00"
+
+
+def test_publication_metadata_uses_date_published_and_excludes_date_modified():
+    from research_automation.pipeline.article_retrieval import _extract_publication_date
+    assert _extract_publication_date('<script type="application/ld+json">{"@graph":[{"dateModified":"2026-11-01","datePublished":"2026-10-13"}]}</script>') == "2026-10-13T00:00:00"
+    assert _extract_publication_date('<meta property="article:modified_time" content="2026-11-01">') == ""

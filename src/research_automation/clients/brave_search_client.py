@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -101,13 +102,12 @@ class BraveSearchClient:
                 body.extend(chunk)
                 if len(body) > self.max_response_bytes:
                     raise ProviderError("Brave Search response exceeded size limit.")
-            response = httpx.Response(response.status_code, headers=response.headers, content=bytes(body))
 
         if response.status_code in {401, 402, 403, 429}:
             raise ProviderLimitError(f"Brave Search quota unavailable: {response.status_code}")
 
         try:
-            payload = response.json()
+            payload = json.loads(body)
         except ValueError as exc:
             raise ProviderError("Brave Search returned invalid JSON.") from exc
 

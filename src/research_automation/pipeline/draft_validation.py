@@ -105,6 +105,14 @@ def validate_generated_draft(
             f"{len(articles)} approved article(s)."
         )
 
+    if draft_kind == "newsletter":
+        first_story = _NEWSLETTER_HEADING_RE.search(content)
+        introduction = content[:first_story.start()] if first_story else content
+        for article in articles:
+            warnings.extend(_funding_qualification_warnings(
+                f'Newsletter introduction ("{article.title}")', introduction, article,
+            ))
+
     for index, article in enumerate(articles):
         story = _story_label(label, index, article)
         warnings.extend(_evidence_warnings(story, article))
@@ -255,6 +263,8 @@ def _number_warnings(
 ) -> list[str]:
     research = article.external_research
     evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else "\n".join([*article.factual_points, article.summary])
+    if article.published_date:
+        evidence += '\nPublisher publication date: ' + article.published_date.strftime('%B %d, %Y')
     supported = _numeric_claims(evidence)
     claims = _numeric_claims(_story_claim_text(section, draft_kind))
     warnings: list[str] = []
@@ -547,7 +557,7 @@ def _status_warnings(story, section, article, draft_kind):
         sentence for sentence in re.split(r"[.!?\n]", claim_text)
         if not re.search(r"\b(?:not|no|whether|unclear|unknown|yet|would|could|may|might)\b", sentence)
     )
-    warnings = []
+    warnings = _funding_qualification_warnings(story, _story_claim_text(section, draft_kind), article)
     if "up to" in evidence and re.search(r"\b(?:disbursed|fully funded|deployed|completed investments?)\b", claims):
         warnings.append(f"{story}: review financing status; evidence describes an up-to target, while draft may claim disbursement or completion.")
     if re.search(r"\b(?:agreement|plan|target|intended)\b", evidence) and re.search(r"\b(?:completed investment|completed project|already invested|has disbursed)\b", claims):
@@ -555,3 +565,19 @@ def _status_warnings(story, section, article, draft_kind):
     if "does not specify individual country allocations" in evidence and re.search(r"\b(?:allocated|allocation to|beneficiaries include|received funding)\b", claims):
         warnings.append(f"{story}: country allocations are unspecified in the evidence; review beneficiary claims.")
     return warnings
+
+
+def _funding_qualification_warnings(label, text, article):
+    research = article.external_research
+    if not research or not research.verified:
+        return []
+    evidence = ' '.join(fact.text for fact in research.facts).casefold()
+    if 'up to' not in evidence:
+        return []
+    targets = {claim.value for claim in _numeric_claims(evidence) if claim.unit in {'million', 'billion', 'trillion'}}
+    for sentence in re.split(r'(?<=[.!?])\s+|\n', text.casefold()):
+        if re.search(r'\b(?:up to|target|aims?|plans?|intended|seeks?|could|may|might|not|no|whether)\b', sentence):
+            continue
+        if any(claim.value in targets and claim.unit in {'million', 'billion', 'trillion'} for claim in _numeric_claims(sentence)):
+            return [f'{label}: financing target qualification is missing from a monetary reference; preserve up to and target status.']
+    return []

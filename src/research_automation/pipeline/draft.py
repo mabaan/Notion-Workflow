@@ -109,6 +109,7 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_url = article.resolved_publisher_url or article.canonical_url
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Canonical source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
+        verified_external = bool(article.external_research and article.external_research.verified)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
             and bool(_draft_facts(article))
@@ -117,10 +118,11 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"ARTICLE {index} - REFERENCE DATA",
             f"Title: {article.title}",
             f"Publisher: {article.source_name}",
+            *([f"Publisher publication date: {article.published_date.isoformat()}"] if article.published_date else []),
             f"{source_label}: {source_url or 'Not available'}",
-            f"Summary context: {article.summary or 'No summary available.'}",
-            f"Why it matters context: {article.why_it_matters or 'Not provided.'}",
-            f"Newsletter angle: {article.newsletter_angle or 'Not provided.'}",
+            f"Summary context: {'Use the verified source facts below.' if verified_external else article.summary or 'No summary available.'}",
+            f"Why it matters context: {'Develop analysis from the verified facts.' if verified_external else article.why_it_matters or 'Not provided.'}",
+            f"Newsletter angle: {'Preserve source status and qualifications.' if verified_external else article.newsletter_angle or 'Not provided.'}",
             f"Research retrieval status: {status}",
             *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
@@ -152,6 +154,7 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_url = article.resolved_publisher_url or article.canonical_url
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Publisher source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
+        verified_external = bool(article.external_research and article.external_research.verified)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
             and bool(_draft_facts(article))
@@ -160,9 +163,10 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"SOCIAL ARTICLE {index} - REFERENCE DATA",
             f"Title: {article.title}",
             f"Publisher: {article.source_name}",
+            *([f"Publisher publication date: {article.published_date.isoformat()}"] if article.published_date else []),
             f"{source_label}: {source_url or 'Not available'}",
-            f"Summary context: {article.summary or 'No summary available.'}",
-            f"SNS hook context: {article.sns_hook or 'Not provided.'}",
+            f"Summary context: {'Use the verified source facts below.' if verified_external else article.summary or 'No summary available.'}",
+            f"SNS hook context: {'Develop a hook from verified facts and retain qualifications.' if verified_external else article.sns_hook or 'Not provided.'}",
             f"Research retrieval status: {status}",
             *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",

@@ -84,6 +84,14 @@ def test_matching_numerical_claim_produces_no_warning() -> None:
     assert _numerical_warnings(warnings) == []
 
 
+def test_known_publisher_publication_year_is_supported_metadata() -> None:
+    from datetime import datetime
+    article = _article('Study', 'https://publisher.example/study', facts=['The study measured species occupancy.'])
+    article.published_date = datetime(2026, 10, 19)
+    warnings = validate_newsletter_draft(_newsletter_story('Study', 'The study was published in October 2026.', article.canonical_url), [article])
+    assert _numerical_warnings(warnings) == []
+
+
 def test_unmatched_numerical_claim_produces_advisory_warning() -> None:
     article = _article(
         "Egypt battery facility",

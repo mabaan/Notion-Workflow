@@ -23,6 +23,7 @@ Target style learned from the human-written newsletter examples:
 - After those 3 body paragraphs, add "SOMA's Perspective:" with exactly 1 developed paragraph, generally 65 to 100 words, offering an analytical interpretation grounded in the evidence.
 - Identify a material constraint, trade-off, business implication, or unresolved decision, and explain what an external stakeholder should examine next. Connect to Food & Water Security or Net Zero Transition and MENA where supported. Frame analysis as interpretation and do not invent institutional opinions.
 - These are flexible editorial targets. If evidence is sparse, write shorter paragraphs and flag the limitation. Never pad, repeat facts or invent context to meet word counts. Separate all paragraphs with a blank line.
+- When the notes contain several substantive facts, develop all three paragraphs to approximately 75–85 words each. Distribute concrete details across them and connect sentences naturally. A shorter treatment is appropriate for sparse evidence. Use the third paragraph for supported context, source limitations or implementation dependencies already established by the facts.
 - Do not restate the story or merely conclude that it supports resilience, economic diversification, sustainability, or regional cooperation.
 - Each story should end with "Sources:" followed by the relevant source URLs from the approved notes, one raw URL per line.
 - The close should feel understated and useful. If a branded SOMA wrap-up fits, keep it brief and do not invent a contact link.
@@ -41,6 +42,10 @@ Drafting rules:
 - Avoid unsupported predictions, speculative causal claims, and invented source URLs.
 - Cite all supplied supporting source URLs. For External sources verified, cite the alternative sources supporting the facts. The original publisher reference describes the discovery origin and must not be represented as the source of independently verified facts.
 - Preserve up to, co-financing targets and agreement status. Funding targets do not establish disbursements or country allocations. Flag source discrepancies and retain uncertainty.
+- Preserve those qualifications in the welcome, teasers, headline and perspective as well as the body. An up-to mobilization target must retain "up to" and "target" or "aims to mobilize" at every monetary reference. Avoid describing the full target as committed funds. Delivery beginning in a year must retain that start qualifier.
+- Topic and Region are classification hints. Establish beneficiary geography from factual evidence. Frame wider implications as questions or conditional analysis tied to named mechanisms, without adding claims about regional constraints, institutional consensus, new jobs, emissions reductions or project success absent from the notes.
+- Describe evidence limitations as limitations of the supplied material. Assertions about public disclosure or institutional transparency require source evidence. Sparse stories can use three short factual paragraphs and a short perspective.
+- Form perspectives around a specific practical decision, trade-off or uncertainty. Avoid generic appeals to sustainability, coordination and resilience. Make no new statements about SOMA's commitments, activities, plans or institutional opinions.
 - Avoid repeating the same generic phrases or conclusions across stories.
 - Use clear, natural, professional English. Useful reporting matters more than filling paragraphs with unnecessary text.
 - Preserve the factual center of each article while making the framing more editorial.

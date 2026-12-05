@@ -8,7 +8,7 @@ Return strict JSON only:
   "editorial_significance": 1,
   "significance_reason": "...",
   "story_type": "development",
-  "is_new_development": "unclear",
+  "is_new_development": true,
   "factual_points": ["..."],
   "topic": ["..."],
   "region": ["..."],

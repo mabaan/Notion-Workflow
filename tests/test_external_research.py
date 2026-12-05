@@ -1,5 +1,6 @@
 """Offline event research, provenance, budgets and failure regressions."""
 
+import gzip
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -32,7 +33,10 @@ from research_automation.pipeline.draft_validation import (
     validate_social_draft,
 )
 from research_automation.pipeline.evidence_backfill import apply_evidence_backfill
-from research_automation.pipeline.external_research import ExternalResearchService
+from research_automation.pipeline.external_research import (
+    ExternalResearchService,
+    source_priority,
+)
 from research_automation.pipeline.ingestion import (
     IngestionOptions,
     _enrichment_callable,
@@ -242,6 +246,24 @@ def test_stale_summary_cannot_justify_external_draft_figures():
     content = "## Agreement\n#FoodandWaterSecurity\nThe agreement targets $900 million."
     warnings = validate_newsletter_draft(content, [item])
     assert any('numerical claim "900 million"' in warning for warning in warnings)
+    item.why_it_matters = "Unsupported achieved outcome"
+    item.newsletter_angle = "Unsupported growth claim"
+    item.sns_hook = "Unsupported promotional claim"
+    for formatter in (format_newsletter_articles_for_prompt, format_social_articles_for_prompt):
+        context = formatter([item])
+        assert "Egypt received $900 million" not in context
+        assert "Unsupported" not in context
+
+
+def test_target_qualification_is_checked_in_introduction_and_headline():
+    research, _ = service()
+    item = draft(research.research(article()))
+    content = 'Welcome. The institutions commit $750 million.\n\n## Institutions mobilize $750 million\n#FoodandWaterSecurity\n\nThe agreement targets up to $750 million.\n\nSources:\n' + FIXTURE['source_urls'][0]
+    warnings = validate_newsletter_draft(content, [item])
+    assert any('Newsletter introduction' in warning and 'qualification' in warning for warning in warnings)
+    assert any('Newsletter story 1' in warning and 'qualification' in warning for warning in warnings)
+    pact_warnings = validate_newsletter_draft(content.replace('Institutions mobilize $750 million', '$750 million pact'), [item])
+    assert any('Newsletter story 1' in warning and 'qualification' in warning for warning in pact_warnings)
 
 
 def test_inadequate_publisher_text_is_not_promoted_after_failed_research():
@@ -443,6 +465,39 @@ def test_web_response_bound_and_malformed_payload():
     )
     with pytest.raises(ProviderError, match="size"):
         client.search_web(query="test")
+
+
+def test_compressed_brave_response_is_decoded_once():
+    payload = {"web": {"results": [{"url": FIXTURE["source_urls"][0]}]}}
+    client = BraveSearchClient("fixture")
+    client.client.close()
+    client.client = httpx.Client(
+        base_url="https://api.search.brave.com/res/v1",
+        transport=httpx.MockTransport(lambda request: httpx.Response(
+            200, headers={"content-encoding": "gzip"},
+            content=gzip.compress(json.dumps(payload).encode()),
+        )),
+    )
+    assert client.search_web(query="fixture") == payload["web"]["results"]
+
+
+def test_regional_reporting_is_ranked_after_official_sources():
+    assert source_priority("https://www.spa.gov.sa/en/example") == 0
+    assert source_priority("https://saudigazette.com.sa/article/example") == 1
+    assert source_priority("https://iot.alriyadhdaily.com/article/example") == 1
+    assert source_priority("https://unrelated-aggregator.example/article") == 3
+
+
+def test_source_sentences_after_closing_quotes_and_datelines_keep_qualifiers():
+    from research_automation.pipeline.external_research import (
+        is_complete_source_statement,
+    )
+    point = "The institutions are developing a joint action plan."
+    assert is_complete_source_statement(point, f'“Earlier statement.” {point}')
+    point = "The commission signed contracts to purchase 94 trains."
+    assert is_complete_source_statement(point, f'RIYADH — {point}')
+    assert not is_complete_source_statement("$750 million was disbursed.", "No, $750 million was disbursed.")
+    assert not is_complete_source_statement("$750 million in financing.", "Up to $750 million in financing.")
 
 
 def test_llm_enrichment_keeps_verified_facts_even_if_model_rewrites_them(monkeypatch):

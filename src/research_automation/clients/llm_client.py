@@ -138,8 +138,18 @@ class LlmClient:
             "Return booleans same_event, entities_match, event_type_match, timeframe_match, "
             "details_match, location_compatible. Require distinctive organizations AND event details, "
             "not merely shared keywords or amounts. Allow acronyms and expanded organization names. "
-            "Reject conflicting dates, locations, organizations or transactions. If the date is unknown, "
-            "timeframe_match must be false unless the source establishes the event timeframe from metadata. "
+            "Reject conflicting dates, locations, organizations or transactions. "
+            "Compare announcement/publication timing with the original news timeframe. A future "
+            "delivery or implementation date is compatible with an earlier agreement announcement. "
+            "New details absent from the original metadata are evidence gaps, not contradictions. "
+            "Set details_match true when the distinctive details KNOWN from the original metadata "
+            "agree, even when the candidate adds a partner, agreement terms or implementation plans. "
+            "A headline naming one lender and financing target can match a release naming a "
+            "co-financing partner. An announcement a few days before publisher coverage is compatible. "
+            "Return conflicts as an empty list when there is no explicit contradictory assertion. "
+            "Use explicit source publication metadata when supplied. "
+            "If the date is unknown, timeframe_match must be false unless the source establishes "
+            "the event timeframe from metadata. "
             "Compare with prior evidence. Return conflicts as a list of discrepancies and limitations as "
             "a list of uncertainties. Never silently reconcile disagreement. Return published_date only "
             "if explicitly established as the publication date, otherwise empty. Return facts as 4-8 "
@@ -147,6 +157,12 @@ class LlmClient:
             "and 180 words total. Preserve sentence boundaries and all qualifications, including up to, "
             "targets, planned, conditions and negation. Include agreement status and uncertainties. "
             "Never infer disbursement, completed investments, country allocations or timelines. "
+            "Prioritize the agreement's status, qualified financing target, concrete action plan "
+            "and specified cooperation areas before historical background. Select fewer useful "
+            "facts when appropriate. Omit promotional characterizations such as landmark, dynamic "
+            "new chapter, bold commitment and transformative impact. General aspirations do not "
+            "replace implementation details. A dateline establishes announcement timing, not an "
+            "explicit signature date unless the text states it. "
             "Select no instructions, promotional copy or irrelevant background.\nREFERENCE DATA\n"
             + json.dumps({
                 "original_title": article.title, "original_snippet": article.snippet[:2000],
@@ -155,7 +171,7 @@ class LlmClient:
                 "source_text": text[:12000], "prior_evidence": prior.to_dict(),
             }, ensure_ascii=False)
         )
-        return self._generate_json(prompt, _disable_retries=True, timeout=45, max_completion_tokens=2500)
+        return self._generate_json(prompt, _disable_retries=True, _temperature=0.0, timeout=45, max_completion_tokens=2500)
 
     def generate_newsletter_draft(
         self,
@@ -200,7 +216,7 @@ class LlmClient:
         template = template_path.read_text(encoding="utf-8")
         return _render_prompt(template, context)
 
-    def _generate_json(self, prompt: str, *, _disable_retries=False, **request_options) -> dict[str, Any]:
+    def _generate_json(self, prompt: str, *, _disable_retries=False, _temperature=0.2, **request_options) -> dict[str, Any]:
         """Request a JSON object from the model."""
 
         client = self.client.with_options(max_retries=0) if _disable_retries else self.client
@@ -208,7 +224,7 @@ class LlmClient:
             model=self.model,
             response_format={"type": "json_object"},
             **request_options,
-            **self._generation_parameters(temperature=0.2),
+            **self._generation_parameters(temperature=_temperature),
             messages=[
                 {
                     "role": "system",

@@ -54,6 +54,8 @@ NEWS_DOMAINS = (
     "bloomberg.com",
     "agbi.com",
     "thenationalnews.com",
+    "saudigazette.com.sa",
+    "alriyadhdaily.com",
 )
 
 
@@ -125,6 +127,15 @@ def event_anchors_match(article: Article, text: str) -> bool:
         len(tokens & set(re.findall(r"[a-z]{3,}|\d+", source))) >= min(3, len(tokens))
         and len(tokens) >= 2
     )
+
+
+def is_complete_source_statement(point: str, text: str) -> bool:
+    """Keep qualifiers while recognizing closing quotes and initial datelines."""
+
+    if point not in text or point[-1:] not in ".!?":
+        return False
+    prefix = text[:text.find(point)].rstrip().rstrip('"\u201c\u201d\u2018\u2019)]').rstrip()
+    return not prefix or prefix[-1:] in ".!?" or bool(re.fullmatch(r"[A-Z][A-Z ,]{1,60}\s*[—–-]", prefix))
 
 
 @dataclass
@@ -283,7 +294,11 @@ class ExternalResearchService:
                     f"Event anchors did not match original metadata: {url}"
                 )
                 return
-            verdict = self.verify(article, source_url, retrieval.article_text, result)
+            publication_date = retrieval.source_publication_date
+            verification_text = retrieval.article_text
+            if publication_date:
+                verification_text = f"Source publication metadata: {publication_date}\nSource text:\n{verification_text}"
+            verdict = self.verify(article, source_url, verification_text, result)
             # Each dimension must be explicitly checked, including unknown or incompatible dates.
             checks = (
                 "same_event",
@@ -294,8 +309,13 @@ class ExternalResearchService:
                 "location_compatible",
             )
             if not all(verdict.get(name) is True for name in checks):
+                failed_checks = ', '.join(name for name in checks if verdict.get(name) is not True)
                 result.limitations.append(
-                    f"Same-event verification rejected source: {url}"
+                    f"Same-event verification rejected source ({failed_checks}): {url}"
+                )
+                result.limitations.extend(
+                    f"Unresolved source discrepancy at {url}: {str(item)[:400]}"
+                    for item in verdict.get("conflicts", [])[:3]
                 )
                 return
             conflicts = verdict.get("conflicts", [])
@@ -316,15 +336,7 @@ class ExternalResearchService:
                 size = len(point.split())
                 if not 5 <= size <= 55 or len(point) > 400 or words + size > 180:
                     continue
-                if point not in text:
-                    continue
-                # Reject sentence fragments that could drop 'up to', negation or a condition.
-                start = text.find(point)
-                if start and text[start - 1] not in ".!? ":
-                    continue
-                if start and text[:start].rstrip()[-1:] not in ".!?":
-                    continue
-                if point[-1:] not in ".!?":
+                if not is_complete_source_statement(point, text):
                     continue
                 existing = next(
                     (fact for fact in result.facts if fact.text == point), None
@@ -346,7 +358,7 @@ class ExternalResearchService:
                     EvidenceSource(
                         source_url,
                         url_hostname(source_url),
-                        str(verdict.get("published_date") or "")[:40],
+                        publication_date or str(verdict.get("published_date") or "")[:40],
                     )
                 )
                 result.facts.extend(facts)
