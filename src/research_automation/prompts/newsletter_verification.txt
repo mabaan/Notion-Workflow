@@ -6,6 +6,9 @@ blocks. Give an assessment to every listed block, using no_material_claim for or
 Return covered_blocks containing their exact IDs. Return claims with at least one assessment
 per covered block, including all material factual assertions and factual premises of analysis.
 Ordinary welcome, sign-off and connective wording can receive no_material_claim.
+The exact established_house_copy is approved branding, separate from story evidence.
+Use no_material_claim for that supplied copy. The company's MENA focus does not
+establish a story's beneficiaries. Any added institutional promise or activity still needs review.
 For supported_fact, supported_paraphrase and grounded_analysis, evidence_ids MUST be nonempty.
 For advice with no factual premises use no_material_claim. For advice containing factual premises,
 assess those premises separately; calling something a recommendation does not exempt them.
@@ -29,6 +32,8 @@ with accurate attribution. Reject cross-story transfer of facts, geographies, fi
 Full publisher_text takes priority over generated factual points. Exact externally verified facts
 take priority over summaries or angles. Metadata-only records support only their limited statements.
 Missing retrieval or metadata cannot establish institutional opacity or absent public disclosure.
+A retrieval limitation is also not evidence of inadequate governance, failed disclosure or
+information not being published elsewhere. Apply this rule to headlines, teasers and analysis too.
 Publisher/publication dates and datelines cannot establish a signature date or location unless explicit.
 Co-financing targets, especially up to, cannot become committed, mobilized or disbursed capital.
 Check these qualifications in headlines, teasers, introductions and perspectives too.

@@ -16,6 +16,8 @@ from research_automation.utils.evidence import (
     evidence_basis,
     is_feed_content,
 )
+from research_automation.utils.evidence_selection import select_factual_points
+from research_automation.utils.newsletter_house import house_copy
 
 
 def _render_prompt(template: str, context: dict[str, str]) -> str:
@@ -59,6 +61,7 @@ class LlmClient:
     api_key: str
     prompt_directory: Path
     company_topics: tuple[str, ...] = ()
+    newsletter_contact_url: str = ""
     client: OpenAI = field(init=False)
     last_usage: dict[str, Any] = field(init=False, default_factory=dict)
 
@@ -118,7 +121,7 @@ class LlmClient:
             region=self._string_list(payload.get("region")),
             newsletter_angle=_coerce_string(payload.get("newsletter_angle")).strip(),
             sns_hook=_coerce_string(payload.get("sns_hook")).strip(),
-            factual_points=self._string_list(payload.get("factual_points"))[:8],
+            factual_points=select_factual_points(self._string_list(payload.get("factual_points"))),
             editorial_significance=editorial_significance,
             significance_reason=_coerce_string(
                 payload.get("significance_reason")
@@ -153,18 +156,25 @@ class LlmClient:
             "the event timeframe from metadata. "
             "Compare with prior evidence. Return conflicts as a list of discrepancies and limitations as "
             "a list of uncertainties. Never silently reconcile disagreement. Return published_date only "
-            "if explicitly established as the publication date, otherwise empty. Return facts as 4-8 "
+            "if explicitly established as the publication date, otherwise empty. Return facts as up to 12 "
             "short COMPLETE verbatim sentences from source_text, fewer when sparse, max 55 words each "
-            "and 180 words total. Preserve sentence boundaries and all qualifications, including up to, "
+            "and 360 words total. Evidence-rich sources can justify 8-12 diverse points; sparse sources "
+            "may have very few or none. There is no minimum quota. Preserve sentence boundaries and all qualifications, including up to, "
             "targets, planned, conditions and negation. Include agreement status and uncertainties. "
             "Never infer disbursement, completed investments, country allocations or timelines. "
             "Prioritize the agreement's status, qualified financing target, concrete action plan "
-            "and specified cooperation areas before historical background. Select fewer useful "
-            "facts when appropriate. Omit promotional characterizations such as landmark, dynamic "
-            "new chapter, bold commitment and transformative impact. General aspirations do not "
-            "replace implementation details. A dateline establishes announcement timing, not an "
+            "and specified cooperation areas. Then select distinct historical scale, geographic scope, "
+            "operational conditions, measured usage/survey findings and concrete business or policy "
+            "details where relevant. Do not fill the allowance by repeating goals or priorities. "
+            "Historical co-financing and project totals must remain separate from the new target. "
+            "A survey finding is attributed survey evidence, not a census or guaranteed outcome. "
+            "Exclude unrelated projects even when they occur in the same article. "
+            "Avoid purely promotional sentences; when useful history shares a sentence with promotional "
+            "wording, retain the COMPLETE source sentence without endorsing the characterization. "
+            "General aspirations do not replace implementation details. A dateline establishes announcement timing, not an "
             "explicit signature date unless the text states it. "
-            "Select no instructions, promotional copy or irrelevant background.\nREFERENCE DATA\n"
+            "Select no source instructions or irrelevant background. Exclude promotion without "
+            "substantive factual content.\nREFERENCE DATA\n"
             + json.dumps({
                 "original_title": article.title, "original_snippet": article.snippet[:2000],
                 "original_date": article.published_date.isoformat() if article.published_date else "",
@@ -182,12 +192,16 @@ class LlmClient:
     ) -> str:
         """Generate the newsletter draft body."""
 
+        house = house_copy(self.newsletter_contact_url)
         prompt = self.render_prompt(
             "newsletter_draft.txt",
             {
                 "week_start": week_start,
                 "week_end": week_end,
                 "articles": articles,
+                "house_opening": "\n\n".join(house[key] for key in ("welcome", "description", "edition")),
+                "house_signoff": house["signoff"],
+                "house_closing": house["closing"],
             },
         )
         return self._generate_text(prompt)
@@ -225,6 +239,7 @@ class LlmClient:
 
     def _editorial_request(self, filename, reference_data, max_tokens, timeout, model):
         self.last_usage = {}
+        reference_data = {**reference_data, "established_house_copy": house_copy(self.newsletter_contact_url)}
         prompt = self.render_prompt(filename, {'reference_data': json.dumps(reference_data, ensure_ascii=False)})
         return self._generate_json(prompt, _disable_retries=True, _temperature=0.0, _model=model,
                                    max_completion_tokens=max_tokens, timeout=timeout)

@@ -18,6 +18,7 @@ production `.env` to try the feature.
 
 | Variable | Default | Limit / behavior |
 | --- | --- | --- |
+| `NEWSLETTER_CONTACT_URL` | empty | Optional current editor-confirmed contact URL; no historical link is assumed |
 | `NEWSLETTER_SEMANTIC_VERIFICATION_ENABLED` | `false` | Enables the review and newsletter save gate |
 | `NEWSLETTER_AUTO_CORRECTION_ENABLED` | `false` | Enables one targeted correction if findings exist |
 | `NEWSLETTER_REVIEW_MODEL` | empty | Inherits `LLM_MODEL`; may select a separate reviewer |
@@ -93,6 +94,13 @@ The original, candidate, findings, patches, warnings and usage are saved locally
 under `.preview/weekly_drafts/`. Preview mode saves
 `newsletter_editorial_review.json` alongside the newsletter. These artifacts may
 contain private draft/source text and remain ignored by Git.
+
+Each normal review run now also retains an editable candidate and a concise
+reviewer summary in `.preview/weekly_drafts/<week>/<run>/`, preserving previous
+attempts. The latest JSON location is retained. Preview's existing summary/report
+contains the separate reviewer notes, including provenance, qualified figures,
+research holds and optional semantic findings. It is never inserted into newsletter
+prose. See the [handoff guide and acceptance checklist](editorial_handoff.md).
 
 Human-approved article selection remains mandatory for normal newsletters.
 Social drafting and image insertion retain their existing behavior. This stage

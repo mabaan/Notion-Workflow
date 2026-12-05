@@ -24,6 +24,7 @@ from research_automation.utils.evidence import (
     evidence_basis,
     is_feed_content,
 )
+from research_automation.utils.evidence_selection import select_factual_points
 from research_automation.utils.urls import is_google_news_url
 
 
@@ -246,7 +247,7 @@ def _research_note_blocks(
     if is_feed_content(article.evidence_retrieval_status):
         blocks.append(_paragraph_block(FEED_CONTENT_LIMITATION))
     research = article.external_research
-    points = enriched.factual_points
+    points = select_factual_points(enriched.factual_points)
     if research and research.verified:
         points = [
             f"{fact.text} [Source: {', '.join(fact.source_urls)}]"
@@ -256,7 +257,7 @@ def _research_note_blocks(
         blocks.append(_rich_text_block("heading_3", "Key Factual Points"))
         blocks.extend(
             _rich_text_block("bulleted_list_item", point[:1800])
-            for point in points[:8]
+            for point in points
             if point.strip()
         )
     if research:

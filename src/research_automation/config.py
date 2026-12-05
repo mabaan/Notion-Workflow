@@ -6,6 +6,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -103,6 +104,7 @@ class Settings:
     external_research_timeout_seconds: int = 15
     external_research_max_response_bytes: int = 1_000_000
     newsletter_semantic_verification_enabled: bool = False
+    newsletter_contact_url: str = ""
     newsletter_auto_correction_enabled: bool = False
     newsletter_review_model: str = ""
     newsletter_review_max_requests: int = 3
@@ -185,6 +187,12 @@ class Settings:
         """Reject unsafe or internally inconsistent ingestion settings."""
 
         errors: list[str] = []
+        if self.newsletter_contact_url and (
+            not self.newsletter_contact_url.startswith(("https://", "http://"))
+            or any(char.isspace() for char in self.newsletter_contact_url)
+            or not urlsplit(self.newsletter_contact_url).hostname
+        ):
+            errors.append('NEWSLETTER_CONTACT_URL must be an HTTP(S) URL without whitespace')
         for name, value, lower, upper in (
             ('MAX_REQUESTS', self.newsletter_review_max_requests, 1, 3),
             ('MAX_INPUT_BYTES', self.newsletter_review_max_input_bytes, 1000, 200_000),
@@ -331,6 +339,7 @@ def load_settings() -> Settings:
         external_research_timeout_seconds=_env_int("EXTERNAL_RESEARCH_TIMEOUT_SECONDS", 15),
         external_research_max_response_bytes=_env_int("EXTERNAL_RESEARCH_MAX_RESPONSE_BYTES", 1_000_000),
         newsletter_semantic_verification_enabled=_env_bool('NEWSLETTER_SEMANTIC_VERIFICATION_ENABLED'),
+        newsletter_contact_url=os.getenv('NEWSLETTER_CONTACT_URL', '').strip(),
         newsletter_auto_correction_enabled=_env_bool('NEWSLETTER_AUTO_CORRECTION_ENABLED'),
         newsletter_review_model=os.getenv('NEWSLETTER_REVIEW_MODEL', '').strip(),
         newsletter_review_max_requests=_env_int('NEWSLETTER_REVIEW_MAX_REQUESTS', 3),

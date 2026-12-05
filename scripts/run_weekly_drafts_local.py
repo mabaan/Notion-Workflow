@@ -36,6 +36,10 @@ from research_automation.pipeline.images import (
     ArticleImageResolver,
     inject_story_images,
 )
+from research_automation.pipeline.newsletter_review_report import (
+    newsletter_review_report,
+    save_review_candidate,
+)
 from research_automation.pipeline.notion_write import (
     mark_newsletter_ready_for_review,
     mark_social_media_ready,
@@ -158,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
         api_key=settings.openai_api_key,
         prompt_directory=settings.prompt_directory,
         company_topics=settings.discovery_topics,
+        newsletter_contact_url=settings.newsletter_contact_url,
     )
 
     week_start = weekly_pages.week.start.isoformat()
@@ -180,10 +185,11 @@ def main(argv: list[str] | None = None) -> None:
         ]
         print_validation_warnings("Newsletter", newsletter_warnings)
         if settings.newsletter_semantic_verification_enabled:
-            report_path = settings.local_state_path.parent / '.preview' / 'weekly_drafts' / f'{week_start}_editorial_review.json'
-            report_path.parent.mkdir(parents=True, exist_ok=True)
-            report_path.write_text(json.dumps(editorial.to_dict(), indent=2, ensure_ascii=False), encoding='utf-8')
-            print(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}; report: {report_path}')
+            review_dir = save_review_candidate(
+                settings.local_state_path.parent / '.preview' / 'weekly_drafts',
+                week_start, newsletter_articles, newsletter_warnings, editorial,
+            )
+            print(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}; review files: {review_dir}')
         if editorial.may_replace_saved_draft:
             replace_generated_section(
                 notion, weekly_pages.newsletter_id, "newsletter_draft", newsletter_draft,
@@ -278,6 +284,7 @@ def _run_preview(
 
     newsletter_warnings: list[str] = []
     social_warnings: list[str] = []
+    editorial = None
     llm_client = None
     if newsletter_articles or social_articles:
         llm_client = LlmClient(
@@ -286,6 +293,7 @@ def _run_preview(
             api_key=settings.openai_api_key,
             prompt_directory=settings.prompt_directory,
             company_topics=settings.discovery_topics,
+            newsletter_contact_url=settings.newsletter_contact_url,
         )
 
     refresh_records: list[EvidenceRefreshRecord] = []
@@ -348,6 +356,7 @@ def _run_preview(
             refresh_records,
             newsletter_warnings,
             social_warnings,
+            newsletter_titles={article.title for article in newsletter_articles},
         )
     else:
         summary = _preview_summary(
@@ -358,6 +367,8 @@ def _run_preview(
             newsletter_warnings,
             social_warnings,
         )
+    if newsletter_articles:
+        summary += "\n" + newsletter_review_report(newsletter_articles, newsletter_warnings, editorial, include_warnings=False)
     summary_path.write_text(summary, encoding="utf-8")
     created_paths.append(summary_path)
 
@@ -550,6 +561,8 @@ def _evidence_report(
     records: list[EvidenceRefreshRecord],
     newsletter_warnings: list[str],
     social_warnings: list[str],
+    *,
+    newsletter_titles: set[str] | None = None,
 ) -> str:
     full_count = sum(record.full_article_enriched for record in records)
     lines = [
@@ -589,11 +602,9 @@ def _evidence_report(
         )
         if record.enrichment_error:
             lines.append(f"- Enrichment error: {record.enrichment_error}")
-        lines.append("- Important facts and figures:")
-        lines.extend(
-            [f"  - {point}" for point in record.factual_points]
-            or ["  - None extracted."]
-        )
+        if record.title not in (newsletter_titles or set()):
+            lines.append("- Evidence points (derived enrichment requires source checking):")
+            lines.extend([f"  - {point}" for point in record.factual_points] or ["  - None extracted."])
         lines.append("- Validation warnings:")
         lines.extend([f"  - {warning}" for warning in warnings] or ["  - None."])
 

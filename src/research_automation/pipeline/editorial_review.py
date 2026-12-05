@@ -21,6 +21,7 @@ from research_automation.pipeline.draft_validation import (
     validate_newsletter_draft,
 )
 from research_automation.utils.evidence import (
+    authoritative_publisher_text,
     evidence_basis,
     has_article_evidence,
     supporting_urls,
@@ -129,10 +130,11 @@ def authoritative_evidence(articles: list[DraftArticle]) -> list[dict]:
         story_id = f"story_{index}"
         research = article.external_research
         external = bool(research and research.verified)
+        publisher_text = authoritative_publisher_text(article)
         facts = (
             [fact.text for fact in research.facts]
             if external
-            else ([] if article.publisher_text else article.factual_points)
+            else ([] if publisher_text else article.factual_points)
         )
         record = {
             "story_id": story_id,
@@ -154,12 +156,12 @@ def authoritative_evidence(articles: list[DraftArticle]) -> list[dict]:
             ],
             "source_urls": supporting_urls(article),
             "limitations": research.limitations if research else [],
-            "publisher_text": article.publisher_text[:12000] if not external else "",
+            "publisher_text": publisher_text,
         }
         if not has_article_evidence(article.evidence_retrieval_status, research):
             record["metadata_only"] = True
             record["metadata_summary"] = article.summary
-        elif not external and not article.publisher_text:
+        elif not external and not publisher_text:
             record["derived_notes_only"] = True
         records.append(record)
     return records

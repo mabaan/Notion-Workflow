@@ -46,3 +46,11 @@ def supporting_urls(article) -> list[str]:
             dict.fromkeys(url for fact in research.facts for url in fact.source_urls)
         )
     return [article.resolved_publisher_url or article.canonical_url]
+
+
+def authoritative_publisher_text(article) -> str:
+    """Exclude inadequate original text when external research is the evidence basis."""
+
+    if article.external_research is not None or not has_article_evidence(article.evidence_retrieval_status):
+        return ""
+    return getattr(article, "publisher_text", "")[:12000]

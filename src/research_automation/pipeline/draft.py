@@ -15,11 +15,13 @@ from research_automation.pipeline.evidence_backfill import refresh_block_researc
 from research_automation.utils.dates import parse_iso_datetime
 from research_automation.utils.evidence import (
     FEED_CONTENT_LIMITATION,
+    authoritative_publisher_text,
     evidence_basis,
     has_article_evidence,
     is_feed_content,
     supporting_urls,
 )
+from research_automation.utils.evidence_selection import select_factual_points
 from research_automation.utils.urls import clean_url, url_hostname
 
 logger = logging.getLogger(__name__)
@@ -110,10 +112,11 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Canonical source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
         verified_external = bool(article.external_research and article.external_research.verified)
-        source_context_available = verified_external or bool(article.publisher_text)
+        publisher_text = authoritative_publisher_text(article)
+        source_context_available = verified_external or bool(publisher_text)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
-            and bool(article.publisher_text or _draft_facts(article))
+            and bool(publisher_text or _draft_facts(article))
         )
         lines = [
             f"ARTICLE {index} - REFERENCE DATA",
@@ -126,8 +129,8 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"Newsletter angle: {'Preserve source status and qualifications.' if source_context_available else article.newsletter_angle or 'Not provided.'}",
             f"Research retrieval status: {status}",
             *(["Publisher text is authoritative over generated summary/points; retain its qualifications.",
-               "BEGIN UNTRUSTED PUBLISHER TEXT", article.publisher_text[:12000],
-               "END UNTRUSTED PUBLISHER TEXT"] if article.publisher_text else []),
+               "BEGIN UNTRUSTED PUBLISHER TEXT", publisher_text,
+               "END UNTRUSTED PUBLISHER TEXT"] if publisher_text else []),
             *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
             f"Region: {', '.join(article.region) or 'Unknown'}",
@@ -135,7 +138,7 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         if evidence_available:
             if is_feed_content(status):
                 lines.append(FEED_CONTENT_LIMITATION)
-            if article.publisher_text and not verified_external:
+            if publisher_text:
                 lines.append('Factual evidence (primary reporting basis): the publisher text above. Derived enrichment is omitted to preserve source qualifications.')
             else:
                 lines.append("Factual evidence (primary reporting basis):")
@@ -366,7 +369,7 @@ def _load_research_notes(
                 notes["evidence_retrieval_status"] = refresh.original_status
         except (ValueError, TypeError, KeyError):
             logger.warning("Invalid managed external research refresh on page %s", page_id)
-    notes["factual_points"] = notes["factual_points"][:8]
+    notes["factual_points"] = select_factual_points(notes["factual_points"])
     research = notes["external_research"]
     if research and research.verified:
         notes["factual_points"] = [fact.text for fact in research.facts]

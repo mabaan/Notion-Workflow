@@ -54,15 +54,20 @@ One bounded model call per retrieved candidate checks event identity, entities,
 event type, timeframe, location and distinctive details. It compares previous
 accepted facts for discrepancies. Each verification call has a 45-second timeout,
 a 2,500-token output ceiling and SDK retries disabled. Existing enrichment and
-draft generation retain their existing API settings. No automatic editorial
-repair pass runs.
+draft generation retain their existing API settings. External research adds no
+correction loop; [optional newsletter verification/correction](editorial_verification.md)
+is a separate opt-in stage.
 
 The verifier selects short complete sentences from retrieved text. Deterministic
 checks require exact source support and sentence boundaries so a statement cannot
-drop an opening qualifier such as “up to.” Each source contributes at most 180
-words, each point at most 55 words and 400 characters, and a story at most eight
-facts. Identical facts can retain several corroborating URLs. Fewer facts remain
-valid. Conflicting sources are quarantined and recorded for human review.
+drop an opening qualifier such as “up to.” Each source and the combined story
+contribute at most 360 words, each point at most 55 words and 400 characters, and
+a story at most 12 facts. Rich sources can justify 8–12 useful points; sparse
+sources have no minimum. Diversity selection reserves room for qualifications,
+history, implementation, scope, measured outcomes and business/policy details
+before filling remaining space in source order. Exact duplicates are removed;
+semantic repetition still needs model/editor judgment. Identical facts can retain
+several corroborating URLs. Conflicting sources remain quarantined for human review.
 Unknown implementation details remain unknown.
 
 Event verification still depends on a model judgment. Announcement dates and
@@ -82,6 +87,9 @@ the publisher, evidence basis, concise facts with source URLs, alternative
 sources, known publication dates and research limitations. A bounded JSON code
 block preserves structured attribution for the reader. Complete article bodies
 are kept out of Research Notes.
+
+The same bounded allowance survives enrichment, Notes and reads rather than being
+truncated to eight. Full publisher bodies remain excluded from Notion.
 
 The evidence basis is one of Publisher article extracted, Publisher feed content,
 External sources verified, Metadata or snippet only, and No usable evidence.

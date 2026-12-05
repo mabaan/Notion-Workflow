@@ -22,6 +22,11 @@ followed by a mandatory recheck. It defaults to off and preserves a saved
 newsletter when review fails or remains unresolved. Human editorial acceptance
 is still required.
 
+The [editorial handoff guide](docs/editorial_handoff.md) covers the shared allowance
+of up to 12 diverse evidence points, house branding, reviewer summaries, acceptance
+checklist and a bounded weekly pilot. Richer source retention is tested offline;
+live writing quality still needs human assessment.
+
 Run the synthetic AGBI/IsDB/IFAD demonstration entirely offline.
 
 ```powershell

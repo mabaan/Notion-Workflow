@@ -603,7 +603,10 @@ def _funding_qualification_warnings(label, text, article):
     evidence = ' '.join(fact.text for fact in research.facts).casefold()
     if 'up to' not in evidence:
         return []
-    targets = {claim.value for claim in _numeric_claims(evidence) if claim.unit in {'million', 'billion', 'trillion'}}
+    # Do not treat a separate historical co-financing total as the new up-to target.
+    qualified_amounts = [fact.text for fact in research.facts if re.search(r'\bup to\b', fact.text, re.I)]
+    targets = {claim.value for amount in qualified_amounts for claim in _numeric_claims(amount)
+               if claim.unit in {'million', 'billion', 'trillion'}}
     for sentence in re.split(r'(?<=[.!?])\s+|\n', text.casefold()):
         if re.search(r'\b(?:up to|target|aims?|plans?|intended|seeks?|could|may|might|not|no|whether)\b', sentence):
             continue

@@ -24,6 +24,10 @@ from research_automation.pipeline.article_retrieval import (
     ArticleRetriever,
 )
 from research_automation.utils.evidence import has_article_evidence
+from research_automation.utils.evidence_selection import (
+    MAX_CANDIDATE_POINTS,
+    select_factual_points,
+)
 from research_automation.utils.urls import clean_url, hostname_matches, url_hostname
 
 # Conservative source policy. Unrecognized domains remain candidates for human review.
@@ -327,14 +331,13 @@ class ExternalResearchService:
             text = " ".join(retrieval.article_text.split())
             facts = []
             corroborated = False
-            words = 0
-            for point in verdict.get("facts", [])[:8]:
+            for point in verdict.get("facts", [])[:MAX_CANDIDATE_POINTS]:
                 # Store short complete source sentences. The model cannot rewrite status or allocations.
                 if not isinstance(point, str):
                     continue
                 point = " ".join(point.split())
                 size = len(point.split())
-                if not 5 <= size <= 55 or len(point) > 400 or words + size > 180:
+                if not 5 <= size <= 55 or len(point) > 400:
                     continue
                 if not is_complete_source_statement(point, text):
                     continue
@@ -345,14 +348,11 @@ class ExternalResearchService:
                     if source_url not in existing.source_urls:
                         existing.corroborating_urls.append(source_url)
                     corroborated = True
-                    words += size
                     continue
-                if len(result.facts) + len(facts) >= 8:
-                    continue
-                facts.append(EvidenceFact(point, source_url))
-                words += size
-                if len(result.facts) + len(facts) >= 8:
-                    break
+                if not any(fact.text == point for fact in facts):
+                    facts.append(EvidenceFact(point, source_url))
+            source_selection = set(select_factual_points(fact.text for fact in facts))
+            facts = [fact for fact in facts if fact.text in source_selection]
             if facts or corroborated:
                 result.sources.append(
                     EvidenceSource(
@@ -361,7 +361,9 @@ class ExternalResearchService:
                         publication_date or str(verdict.get("published_date") or "")[:40],
                     )
                 )
-                result.facts.extend(facts)
+                combined = [*result.facts, *facts]
+                selection = set(select_factual_points(fact.text for fact in combined))
+                result.facts = [fact for fact in combined if fact.text in selection]
                 result.limitations.extend(
                     str(value)[:400] for value in verdict.get("limitations", [])[:4]
                 )
