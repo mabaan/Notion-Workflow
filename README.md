@@ -4,6 +4,24 @@ Python automation for collecting and curating Food & Water Security and Net Zero
 Transition news, especially in MENA. Qualified articles enter a Notion Article
 Queue for human approval before newsletter and social drafts are generated.
 
+Newsletter stories now target three developed body paragraphs, generally 65–100
+words each and 210–270 words in total, followed by a 65–100-word perspective.
+Length and structure checks produce editorial warnings. Sparse evidence can
+justify shorter writing.
+
+Optional external research uses Brave Web Search after selected-story publisher
+retrieval fails or produces insufficient evidence. It preserves publisher status,
+verifies accessible alternative sources and carries claim attribution through
+Research Notes into newsletter and social drafts. The feature defaults to off.
+See [research fallback and editorial depth](docs/external_research.md) for budgets,
+provenance, preview, individual-record backfill and reference measurements.
+
+Run the synthetic AGBI/IsDB/IFAD demonstration entirely offline.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 scripts\demo_external_research.py
+```
+
 ## Setup
 
 ```powershell

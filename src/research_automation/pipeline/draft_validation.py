@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-import re
 from typing import Literal
 
 from research_automation.models.draft import DraftArticle
@@ -13,15 +13,22 @@ from research_automation.utils.evidence import (
     FEED_CONTENT_LIMITATION,
     has_article_evidence,
     is_feed_content,
+    supporting_urls,
 )
 from research_automation.utils.urls import clean_url, is_google_news_url
 
 DraftKind = Literal["newsletter", "sns"]
 
-_NEWSLETTER_HEADING_RE = re.compile(r"^##\s+", re.MULTILINE)
+_NEWSLETTER_HEADING_RE = re.compile(
+    r"^##[ \t]+(?!(?:SOMA['’ʼ]s Perspective|Sources?)\s*:?\s*$)",
+    re.MULTILINE | re.IGNORECASE,
+)
 _SNS_HEADING_RE = re.compile(r"^\s*Topic\s+\d+\s*:", re.IGNORECASE | re.MULTILINE)
 _URL_RE = re.compile(r"https?://[^\s)>\]]+", re.IGNORECASE)
-_SOURCES_LABEL_RE = re.compile(r"^\s*Sources?\s*:\s*(?P<value>.*)$", re.IGNORECASE)
+_SOURCES_LABEL_RE = re.compile(
+    r"^\s*(?:#{1,6}\s+)?(?:\*\*)?Sources?(?:\*\*)?\s*"
+    r"(?::\s*(?:\*\*)?\s*(?P<value>.*))?$", re.IGNORECASE,
+)
 _DATE_RE = re.compile(r"\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b")
 _NUMBER_UNIT = (
     r"(?:megawatt-hours?|kilowatt-hours?|gigawatt-hours?|terawatt-hours?|"
@@ -110,6 +117,9 @@ def validate_generated_draft(
             warnings.append(f"{story}: story section is empty or contains only labels.")
         warnings.extend(_source_warnings(story, section, article))
         warnings.extend(_number_warnings(story, section, article, draft_kind))
+        if draft_kind == "newsletter":
+            warnings.extend(_editorial_warnings(story, section))
+        warnings.extend(_status_warnings(story, section, article, draft_kind))
 
     return warnings
 
@@ -180,6 +190,13 @@ def _story_sections(content: str, draft_kind: DraftKind) -> list[str]:
 
 def _evidence_warnings(story: str, article: DraftArticle) -> list[str]:
     status = article.evidence_retrieval_status.strip()
+    research = article.external_research
+    if research:
+        warnings = [f"{story}: external research review — {item}" for item in research.limitations]
+        if research.verified:
+            return warnings
+        warnings.append(f"{story}: external research {research.status}; use metadata cautiously and allow a shorter draft.")
+        return warnings
     if not status and not article.factual_points:
         return [f"{story}: Research Notes are missing; checks rely on the summary only."]
     if not has_article_evidence(status):
@@ -209,6 +226,14 @@ def _source_warnings(
     if not section_urls:
         warnings.append(f"{story}: missing source URL.")
 
+    if article.external_research and article.external_research.verified:
+        for url in supporting_urls(article):
+            if clean_url(url) not in section_urls:
+                warnings.append(f"{story}: supporting alternative source URL is missing or altered: {url}")
+        publisher_url = clean_url(article.resolved_publisher_url or article.canonical_url)
+        if publisher_url in section_urls:
+            warnings.append(f"{story}: publisher retrieval failed; verify the original publisher reference is labeled as discovery origin.")
+        return warnings
     supplied_url = clean_url(article.resolved_publisher_url or article.canonical_url)
     if not supplied_url:
         warnings.append(f"{story}: no publisher source URL is available in article data.")
@@ -228,7 +253,8 @@ def _number_warnings(
     article: DraftArticle,
     draft_kind: DraftKind,
 ) -> list[str]:
-    evidence = "\n".join([*article.factual_points, article.summary])
+    research = article.external_research
+    evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else "\n".join([*article.factual_points, article.summary])
     supported = _numeric_claims(evidence)
     claims = _numeric_claims(_story_claim_text(section, draft_kind))
     warnings: list[str] = []
@@ -415,7 +441,7 @@ def _source_urls(section: str) -> list[str]:
         match = _SOURCES_LABEL_RE.match(line)
         if match:
             in_sources = True
-            line = match.group("value")
+            line = match.group("value") or ""
         if not in_sources:
             continue
         urls.extend(
@@ -428,3 +454,104 @@ def _source_urls(section: str) -> list[str]:
 
 def _story_label(label: str, index: int, article: DraftArticle) -> str:
     return f'{label} story {index + 1} ("{article.title}")'
+
+
+@dataclass(frozen=True)
+class NewsletterParagraphCounts:
+    body_words: tuple[int, ...]
+    perspective_words: tuple[int, ...]
+    tag_lines: int
+    perspective_labels: int
+
+
+def newsletter_paragraph_counts(section: str) -> NewsletterParagraphCounts:
+    """Measure prose separated by blank lines, excluding formatting and attribution."""
+
+    body: list[str] = []
+    perspective: list[str] = []
+    pending: list[str] = []
+    in_perspective = False
+    tags = 0
+    labels = 0
+
+    def flush():
+        if pending:
+            (perspective if in_perspective else body).append(" ".join(pending))
+            pending.clear()
+
+    for raw in section.splitlines()[1:]:
+        line = raw.strip()
+        label = re.sub(r"^#{1,6}\s+", "", line).replace("**", "").replace("’", "'").replace("ʼ", "'")
+        if _SOURCES_LABEL_RE.match(line):
+            flush()
+            break
+        match = re.match(r"^SOMA's Perspective(?:\s*:\s*(.*))?$", label, re.IGNORECASE)
+        if match:
+            flush()
+            in_perspective = True
+            labels += 1
+            if match.group(1):
+                pending.append(match.group(1))
+            continue
+        if not line:
+            flush()
+            continue
+        if line.startswith("#") and not re.match(r"^#{1,6}\s", line):
+            flush()
+            tags += 1
+            continue
+        if line.startswith(("![", "<img", "[AUTOMATION:")) or _URL_RE.fullmatch(line):
+            flush()
+            continue
+        if re.match(r"^#{1,6}\s", line):
+            flush()
+            continue
+        pending.append(line)
+    flush()
+
+    def count(text):
+        text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+        return len(re.findall(r"\b[\w]+(?:['’-][\w]+)*\b", _URL_RE.sub("", text)))
+
+    return NewsletterParagraphCounts(tuple(map(count, body)), tuple(map(count, perspective)), tags, labels)
+
+
+def _editorial_warnings(story: str, section: str) -> list[str]:
+    counts = newsletter_paragraph_counts(section)
+    warnings = []
+    if len(counts.body_words) != 3:
+        warnings.append(f"{story}: found {len(counts.body_words)} body paragraphs; expected 3 separated by blank lines.")
+    if counts.tag_lines != 1:
+        warnings.append(f"{story}: found {counts.tag_lines} hashtag lines; expected 1.")
+    if counts.perspective_labels != 1 or len(counts.perspective_words) != 1:
+        warnings.append(f"{story}: expected one SOMA's Perspective label and one developed paragraph.")
+    for index, words in enumerate(counts.body_words, 1):
+        if not 65 <= words <= 100:
+            warnings.append(f"{story}: body paragraph {index} has approximately {words} words; target 65–100, ideally 75–85. Keep shorter when evidence is sparse; avoid padding.")
+    total = sum(counts.body_words)
+    if not 210 <= total <= 270:
+        warnings.append(f"{story}: article body has approximately {total} words; editorial target 210–270, subject to available evidence.")
+    for words in counts.perspective_words:
+        if not 65 <= words <= 100:
+            warnings.append(f"{story}: SOMA's Perspective has approximately {words} words; editorial target 65–100, subject to available evidence.")
+    return warnings
+
+
+def _status_warnings(story, section, article, draft_kind):
+    research = article.external_research
+    if not research or not research.verified:
+        return []
+    evidence = " ".join(fact.text for fact in research.facts).casefold()
+    claim_text = _story_claim_text(section, draft_kind).casefold()
+    claims = " ".join(
+        sentence for sentence in re.split(r"[.!?\n]", claim_text)
+        if not re.search(r"\b(?:not|no|whether|unclear|unknown|yet|would|could|may|might)\b", sentence)
+    )
+    warnings = []
+    if "up to" in evidence and re.search(r"\b(?:disbursed|fully funded|deployed|completed investments?)\b", claims):
+        warnings.append(f"{story}: review financing status; evidence describes an up-to target, while draft may claim disbursement or completion.")
+    if re.search(r"\b(?:agreement|plan|target|intended)\b", evidence) and re.search(r"\b(?:completed investment|completed project|already invested|has disbursed)\b", claims):
+        warnings.append(f"{story}: review agreement versus completed investment status against the source.")
+    if "does not specify individual country allocations" in evidence and re.search(r"\b(?:allocated|allocation to|beneficiaries include|received funding)\b", claims):
+        warnings.append(f"{story}: country allocations are unspecified in the evidence; review beneficiary claims.")
+    return warnings

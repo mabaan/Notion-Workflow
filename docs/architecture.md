@@ -17,6 +17,10 @@ Queue. `pipeline/ingestion.py` coordinates the following modules:
 5. `article_retrieval.py` retrieves evidence at allocated enrichment opportunities.
    Optional `google_news_resolver.py` resolves wrappers immediately before this
    retrieval. `clients/llm_client.py` performs the existing detailed enrichment.
+   When enabled, `external_research.py` runs between retrieval and enrichment
+   through their shared enrichment callable. Both selection paths share a single
+   run-scoped search budget and caches. It keeps publisher status intact and
+   supplies verified external facts with source attribution to enrichment.
 6. `discovery.py` invokes configured Brave/NewsAPI providers for remaining shortages
    under their request limits. A matched registered publisher supplies source
    quality; discovery-provider quality orders provider use only.

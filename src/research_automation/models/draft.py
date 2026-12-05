@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
+
+from research_automation.models.evidence import ExternalResearch
 
 
 @dataclass
@@ -24,3 +27,5 @@ class DraftArticle:
     evidence_retrieval_status: str = ""
     resolved_publisher_url: str = ""
     image_provider: str = ""
+    external_research: ExternalResearch | None = None
+    published_date: datetime | None = None

@@ -13,7 +13,36 @@ def is_feed_content(status: str) -> bool:
     return status.strip().casefold().replace(" ", "_") == FEED_CONTENT_STATUS
 
 
-def has_article_evidence(status: str) -> bool:
+def has_article_evidence(status: str, external_research=None) -> bool:
     """Recognize usable article text without asserting that a feed is complete."""
 
+    if external_research is not None:
+        return external_research.verified
     return status.strip().casefold() == "extracted" or is_feed_content(status)
+
+
+def evidence_basis(article) -> str:
+    if article.external_research and article.external_research.verified:
+        return "External sources verified"
+    if (
+        article.external_research is None
+        and article.evidence_retrieval_status.strip().casefold() == "extracted"
+    ):
+        return "Publisher article extracted"
+    if article.external_research is None and is_feed_content(
+        article.evidence_retrieval_status
+    ):
+        return "Publisher feed content"
+    context = getattr(article, "summary", getattr(article, "snippet", ""))
+    if context or article.title:
+        return "Metadata or snippet only"
+    return "No usable evidence"
+
+
+def supporting_urls(article) -> list[str]:
+    research = article.external_research
+    if research and research.verified:
+        return list(
+            dict.fromkeys(url for fact in research.facts for url in fact.source_urls)
+        )
+    return [article.resolved_publisher_url or article.canonical_url]

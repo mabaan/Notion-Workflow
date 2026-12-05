@@ -10,6 +10,11 @@ The local workflow expects five existing Notion databases:
 
 Store their database IDs in `.env` using the keys from `.env.example`.
 
+Optional external research stores provenance in Article Queue page content and
+requires no new properties. Research Notes distinguish the original publisher
+retrieval status from the evidence basis and list supporting alternative sources.
+See [research configuration and individual-record refresh](external_research.md).
+
 ## Source Registry
 
 Ingestion validates these properties before contacting any source:

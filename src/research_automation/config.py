@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
-import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -95,6 +95,13 @@ class Settings:
         "agri-food",
     )
     brave_max_requests_per_run: int = 20
+    external_research_enabled: bool = False
+    external_research_search_budget: int = 8
+    external_research_queries_per_article: int = 2
+    external_research_results_per_query: int = 5
+    external_research_sources_per_article: int = 3
+    external_research_timeout_seconds: int = 15
+    external_research_max_response_bytes: int = 1_000_000
     newsapi_max_requests_per_run: int = 20
 
     @property
@@ -170,6 +177,16 @@ class Settings:
         """Reject unsafe or internally inconsistent ingestion settings."""
 
         errors: list[str] = []
+        for name, value, lower, upper in (
+            ("SEARCH_BUDGET", self.external_research_search_budget, 0, 100),
+            ("QUERIES_PER_ARTICLE", self.external_research_queries_per_article, 1, 2),
+            ("RESULTS_PER_QUERY", self.external_research_results_per_query, 1, 10),
+            ("SOURCES_PER_ARTICLE", self.external_research_sources_per_article, 1, 3),
+            ("TIMEOUT_SECONDS", self.external_research_timeout_seconds, 1, 60),
+            ("MAX_RESPONSE_BYTES", self.external_research_max_response_bytes, 1000, 2_000_000),
+        ):
+            if not lower <= value <= upper:
+                errors.append(f"EXTERNAL_RESEARCH_{name} must be between {lower} and {upper}")
         if self.article_selection_mode not in {"deterministic", "luna"}:
             errors.append("ARTICLE_SELECTION_MODE must be deterministic or luna")
         if self.article_enrichment_initial_budget is None and self.article_enrichment_budget <= 0:
@@ -289,6 +306,13 @@ def load_settings() -> Settings:
             "Unsplash_Access_Key",
         ),
         brave_search_api_key=os.getenv("BRAVE_SEARCH_API_KEY", ""),
+        external_research_enabled=_env_bool("EXTERNAL_RESEARCH_ENABLED"),
+        external_research_search_budget=_env_int("EXTERNAL_RESEARCH_SEARCH_BUDGET", 8),
+        external_research_queries_per_article=_env_int("EXTERNAL_RESEARCH_QUERIES_PER_ARTICLE", 2),
+        external_research_results_per_query=_env_int("EXTERNAL_RESEARCH_RESULTS_PER_QUERY", 5),
+        external_research_sources_per_article=_env_int("EXTERNAL_RESEARCH_SOURCES_PER_ARTICLE", 3),
+        external_research_timeout_seconds=_env_int("EXTERNAL_RESEARCH_TIMEOUT_SECONDS", 15),
+        external_research_max_response_bytes=_env_int("EXTERNAL_RESEARCH_MAX_RESPONSE_BYTES", 1_000_000),
         news_api_key=os.getenv("NEWS_API_KEY", ""),
         local_state_path=Path(os.getenv("LOCAL_STATE_PATH", ".local_state")),
         log_level=os.getenv("LOG_LEVEL", "INFO"),

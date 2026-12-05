@@ -20,6 +20,8 @@ class BraveSearchClient:
     """Thin Brave Search API wrapper."""
 
     api_key: str
+    timeout_seconds: float = 30.0
+    max_response_bytes: int = 2_000_000
     client: httpx.Client = field(init=False)
 
     def __post_init__(self) -> None:
@@ -33,7 +35,7 @@ class BraveSearchClient:
                 "X-Subscription-Token": self.api_key,
             },
             follow_redirects=True,
-            timeout=30.0,
+            timeout=self.timeout_seconds,
         )
 
     def search_news(
@@ -82,8 +84,24 @@ class BraveSearchClient:
             return []
         return results
 
+    def search_web(self, *, query: str, count: int = 5) -> list[dict[str, Any]]:
+        """Return bounded Web Search results using the existing subscription token."""
+
+        data = self._request("/web/search", {
+            "q": query, "count": max(1, min(count, 20)), "text_decorations": False,
+        })
+        web = data.get("web")
+        results = web.get("results", []) if isinstance(web, dict) else []
+        return [item for item in results if isinstance(item, dict)] if isinstance(results, list) else []
+
     def _request(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
-        response = self.client.get(path, params=params)
+        with self.client.stream("GET", path, params=params) as response:
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > self.max_response_bytes:
+                    raise ProviderError("Brave Search response exceeded size limit.")
+            response = httpx.Response(response.status_code, headers=response.headers, content=bytes(body))
 
         if response.status_code in {401, 402, 403, 429}:
             raise ProviderLimitError(f"Brave Search quota unavailable: {response.status_code}")
@@ -93,6 +111,8 @@ class BraveSearchClient:
         except ValueError as exc:
             raise ProviderError("Brave Search returned invalid JSON.") from exc
 
+        if not isinstance(payload, dict):
+            raise ProviderError("Brave Search returned a non-object response.")
         if response.is_error:
             raise ProviderError(_error_message(payload) or f"Brave Search failed: {response.status_code}")
 

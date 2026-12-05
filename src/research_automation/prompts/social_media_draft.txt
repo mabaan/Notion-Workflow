@@ -23,10 +23,10 @@ Drafting rules:
 - For a non-operational project, use prospective language such as "would," "could," "is intended to," or "is expected to." Do not present benefits with achieved-outcome verbs such as "supports," "enhances," or "reduces" unless the evidence says they have occurred.
 - Do not use unsupported comparisons such as "substantial by regional standards" without supplied benchmark evidence.
 - Explain concrete implications for SOMA MATER's Food and Water Security or Net Zero Transition focus when the evidence supports the connection.
-- If full-article evidence is unavailable, blocked, or incomplete, use the summary and hook cautiously, write more briefly, and make the limitation clear.
+- If publisher evidence is unavailable, blocked, or incomplete, use verified external facts when supplied. If neither basis is usable, use the summary and hook cautiously, write more briefly, and make the limitation clear.
 - Do not make unsupported predictions, assumptions, or causal claims.
 - Make hooks specific, concise, and interesting without using clickbait or overstating certainty. Lead with the main development rather than a broad theme.
-- Use the supplied publisher source URL for attribution. Never invent or alter links.
+- Use the supplied publisher source URL for attribution when publisher evidence is used. For independently verified external evidence, cite the supplied supporting alternative URLs and preserve their qualifications. The publisher reference describes the discovery origin. Never invent or alter links.
 - Avoid generic LinkedIn structures such as:
   - "LinkedIn Post Draft"
   - "Short Hooks for Social Media"

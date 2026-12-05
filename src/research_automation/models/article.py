@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from research_automation.models.evidence import ExternalResearch
 from research_automation.utils.dates import utc_now
 
 
@@ -31,6 +32,7 @@ class Article:
     url_resolution_status: str = "not_attempted"
     evidence_retrieval_status: str = "not_attempted"
     article_text: str = ""
+    external_research: ExternalResearch | None = None
     discovery_method: str = ""
     discovery_page: str = ""
     date_provenance: str = ""

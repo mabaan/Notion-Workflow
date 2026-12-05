@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 from research_automation.clients.notion_client import NotionClient
 from research_automation.config import Settings
 from research_automation.models.draft import DraftArticle
+from research_automation.models.evidence import ExternalResearch
 from research_automation.notion_schema import ARTICLE_QUEUE, SOURCE_REGISTRY
+from research_automation.pipeline.evidence_backfill import refresh_block_research
+from research_automation.utils.dates import parse_iso_datetime
 from research_automation.utils.evidence import (
     FEED_CONTENT_LIMITATION,
+    evidence_basis,
     has_article_evidence,
     is_feed_content,
+    supporting_urls,
 )
 from research_automation.utils.urls import clean_url, url_hostname
 
@@ -101,20 +107,22 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
     records: list[str] = []
     for index, article in enumerate(articles, start=1):
         source_url = article.resolved_publisher_url or article.canonical_url
+        source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Canonical source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
         evidence_available = (
-            has_article_evidence(article.evidence_retrieval_status)
-            and bool(article.factual_points)
+            has_article_evidence(article.evidence_retrieval_status, article.external_research)
+            and bool(_draft_facts(article))
         )
         lines = [
             f"ARTICLE {index} - REFERENCE DATA",
             f"Title: {article.title}",
             f"Publisher: {article.source_name}",
-            f"Canonical source URL: {source_url or 'Not available'}",
+            f"{source_label}: {source_url or 'Not available'}",
             f"Summary context: {article.summary or 'No summary available.'}",
             f"Why it matters context: {article.why_it_matters or 'Not provided.'}",
             f"Newsletter angle: {article.newsletter_angle or 'Not provided.'}",
             f"Research retrieval status: {status}",
+            *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
             f"Region: {', '.join(article.region) or 'Unknown'}",
         ]
@@ -122,7 +130,7 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             if is_feed_content(status):
                 lines.append(FEED_CONTENT_LIMITATION)
             lines.append("Factual evidence (primary reporting basis):")
-            lines.extend(f"- {point}" for point in article.factual_points)
+            lines.extend(f"- {point}" for point in _draft_facts(article))
         else:
             lines.append(
                 "Factual evidence: Full-article evidence is unavailable or incomplete. "
@@ -142,19 +150,21 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
     records: list[str] = []
     for index, article in enumerate(articles, start=1):
         source_url = article.resolved_publisher_url or article.canonical_url
+        source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Publisher source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
         evidence_available = (
-            has_article_evidence(article.evidence_retrieval_status)
-            and bool(article.factual_points)
+            has_article_evidence(article.evidence_retrieval_status, article.external_research)
+            and bool(_draft_facts(article))
         )
         lines = [
             f"SOCIAL ARTICLE {index} - REFERENCE DATA",
             f"Title: {article.title}",
             f"Publisher: {article.source_name}",
-            f"Publisher source URL: {source_url or 'Not available'}",
+            f"{source_label}: {source_url or 'Not available'}",
             f"Summary context: {article.summary or 'No summary available.'}",
             f"SNS hook context: {article.sns_hook or 'Not provided.'}",
             f"Research retrieval status: {status}",
+            *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
             f"Region: {', '.join(article.region) or 'Unknown'}",
         ]
@@ -162,7 +172,7 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
             if is_feed_content(status):
                 lines.append(FEED_CONTENT_LIMITATION)
             lines.append("Factual evidence (primary script basis):")
-            lines.extend(f"- {point}" for point in article.factual_points)
+            lines.extend(f"- {point}" for point in _draft_facts(article))
         else:
             lines.append(
                 "Factual evidence: Full-article evidence is unavailable or incomplete. "
@@ -209,6 +219,8 @@ def _page_to_draft_article(
         factual_points=research_notes["factual_points"],
         evidence_retrieval_status=research_notes["evidence_retrieval_status"],
         resolved_publisher_url=research_notes["resolved_publisher_url"],
+        external_research=research_notes["external_research"],
+        published_date=_published_date(properties),
     )
 
 
@@ -224,6 +236,14 @@ def select_featured_articles(
         key=lambda article: (-article.relevance_score, article.title.casefold()),
     )
     return ranked[:max_items]
+
+
+def _published_date(properties):
+    raw = (properties.get(ARTICLE_QUEUE["published_date"], {}).get("date") or {}).get("start")
+    try:
+        return parse_iso_datetime(raw) if raw else None
+    except (ValueError, TypeError):
+        return None
 
 
 def _source_name(
@@ -317,10 +337,28 @@ def _load_research_notes(
             elif text.startswith("Evidence retrieval status:"):
                 notes["evidence_retrieval_status"] = text.partition(":")[2].strip()
             continue
+        if block_type == "code":
+            try:
+                payload = json.loads(text)
+                if isinstance(payload, dict) and "external_research" in payload:
+                    notes["external_research"] = ExternalResearch.from_dict(payload["external_research"])
+            except (ValueError, TypeError, KeyError):
+                logger.warning("Invalid external research metadata on page %s", page_id)
         if block_type == "bulleted_list_item" and in_factual_points and text:
             notes["factual_points"].append(text[:1800])
 
+    for block in blocks:
+        try:
+            refresh = refresh_block_research(block)
+            if refresh:
+                notes["external_research"] = refresh
+                notes["evidence_retrieval_status"] = refresh.original_status
+        except (ValueError, TypeError, KeyError):
+            logger.warning("Invalid managed external research refresh on page %s", page_id)
     notes["factual_points"] = notes["factual_points"][:8]
+    research = notes["external_research"]
+    if research and research.verified:
+        notes["factual_points"] = [fact.text for fact in research.facts]
     return notes
 
 
@@ -329,6 +367,7 @@ def _empty_research_notes() -> dict[str, Any]:
         "factual_points": [],
         "evidence_retrieval_status": "",
         "resolved_publisher_url": "",
+        "external_research": None,
     }
 
 
@@ -340,6 +379,26 @@ def _safe_http_url(raw_url: str) -> str:
     if not hostname or "." not in hostname or any(char.isspace() for char in candidate):
         return ""
     return candidate
+
+
+def _draft_facts(article: DraftArticle) -> list[str]:
+    research = article.external_research
+    if research and research.verified:
+        return [f"{fact.text} [Source: {', '.join(fact.source_urls)}]" for fact in research.facts]
+    return article.factual_points
+
+
+def _external_context(article: DraftArticle) -> list[str]:
+    lines = [f"Evidence basis: {evidence_basis(article)}"]
+    research = article.external_research
+    if research:
+        lines.append(f"External research status: {research.status}")
+        lines.extend(f"Research limitation for human review: {item}" for item in research.limitations)
+    if research and research.verified:
+        lines.append("The original publisher URL is the discovery reference. Attribute factual reporting to the supporting external sources below.")
+        lines.extend(f"Supporting source URL: {url}" for url in supporting_urls(article))
+        lines.append("Use the verified facts for details. Summary and hook may predate this research and cannot establish additional claims.")
+    return lines
 
 
 def _block_text(block: dict[str, Any]) -> str:

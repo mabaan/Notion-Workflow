@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -10,15 +11,19 @@ from research_automation.clients.notion_client import NotionClient
 from research_automation.models.article import Article, EnrichedArticle
 from research_automation.notion_schema import (
     ARTICLE_QUEUE,
+    NEWSLETTER_STATUS_IN_PROGRESS,
     NEWSLETTERS,
     SOCIAL_MEDIA,
-    NEWSLETTER_STATUS_IN_PROGRESS,
     SOCIAL_REVIEWED_NOT_YET,
     SOCIAL_STATUS_READY,
 )
-from research_automation.utils import notion_properties as props
-from research_automation.utils.evidence import FEED_CONTENT_LIMITATION, is_feed_content
 from research_automation.pipeline.images import markdown_image_match
+from research_automation.utils import notion_properties as props
+from research_automation.utils.evidence import (
+    FEED_CONTENT_LIMITATION,
+    evidence_basis,
+    is_feed_content,
+)
 from research_automation.utils.urls import is_google_news_url
 
 
@@ -236,15 +241,42 @@ def _research_note_blocks(
         )
     status = article.evidence_retrieval_status.replace("_", " ").strip().title()
     blocks.append(_paragraph_block(f"Evidence retrieval status: {status or 'Unknown'}"))
+    blocks.append(_paragraph_block(f"Original publisher: {article.source_name}"))
+    blocks.append(_paragraph_block(f"Evidence basis: {evidence_basis(article)}"))
     if is_feed_content(article.evidence_retrieval_status):
         blocks.append(_paragraph_block(FEED_CONTENT_LIMITATION))
-    if enriched.factual_points:
+    research = article.external_research
+    points = enriched.factual_points
+    if research and research.verified:
+        points = [
+            f"{fact.text} [Source: {', '.join(fact.source_urls)}]"
+            for fact in research.facts
+        ]
+    if points:
         blocks.append(_rich_text_block("heading_3", "Key Factual Points"))
         blocks.extend(
             _rich_text_block("bulleted_list_item", point[:1800])
-            for point in enriched.factual_points[:8]
+            for point in points[:8]
             if point.strip()
         )
+    if research:
+        blocks.append(_paragraph_block(f"External research status: {research.status}"))
+        blocks.append(_rich_text_block("heading_3", "Alternative Sources"))
+        for source in research.sources:
+            blocks.append(_rich_text_block(
+                "bulleted_list_item",
+                f"{source.organization} | {source.published_date or 'Publication date unknown'} | "
+                f"Source text retrieved: {source.text_retrieved} | {source.url}",
+            ))
+        blocks.extend(_paragraph_block(f"Research limitation: {item}") for item in research.limitations)
+        # A bounded machine-readable copy preserves claim attribution across reads.
+        metadata = json.dumps({"external_research": research.to_dict()}, ensure_ascii=False)
+        blocks.append({"object": "block", "type": "code", "code": {
+            "language": "json", "rich_text": [
+                {"type": "text", "text": {"content": metadata[start:start + 1800]}}
+                for start in range(0, len(metadata), 1800)
+            ],
+        }})
     return blocks
 
 

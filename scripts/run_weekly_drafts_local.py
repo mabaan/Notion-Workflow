@@ -23,24 +23,28 @@ from research_automation.pipeline.draft import (
     load_weekly_draft_articles,
     select_featured_articles,
 )
-from research_automation.pipeline.images import (
-    ArticleImageResolver,
-    inject_story_images,
-)
 from research_automation.pipeline.draft_validation import (
     print_validation_warnings,
     validate_newsletter_draft,
     validate_newsletter_images,
     validate_social_draft,
 )
+from research_automation.pipeline.external_research import ExternalResearchService
+from research_automation.pipeline.images import (
+    ArticleImageResolver,
+    inject_story_images,
+)
 from research_automation.pipeline.notion_write import (
     mark_newsletter_ready_for_review,
     mark_social_media_ready,
     replace_generated_section,
 )
-from research_automation.pipeline.weekly_pages import ensure_current_weekly_pages
-from research_automation.pipeline.weekly_pages import find_dataset_meeting_for_week
+from research_automation.pipeline.weekly_pages import (
+    ensure_current_weekly_pages,
+    find_dataset_meeting_for_week,
+)
 from research_automation.utils.dates import current_workweek
+from research_automation.utils.evidence import evidence_basis
 from research_automation.utils.urls import clean_url, is_google_news_url, url_hostname
 
 
@@ -57,6 +61,8 @@ class EvidenceRefreshRecord:
     factual_points: tuple[str, ...]
     source_limitation: str
     enrichment_error: str = ""
+    evidence_basis: str = ""
+    alternative_urls: tuple[str, ...] = ()
 
     @property
     def full_article_enriched(self) -> bool:
@@ -281,6 +287,8 @@ def _run_preview(
             llm_client,
             ArticleRetriever(),
             publisher_url_overrides or {},
+            research_service=ExternalResearchService(settings, llm_client.verify_external_source)
+            if settings.external_research_enabled else None,
         )
 
     if newsletter_articles and llm_client is not None:
@@ -354,6 +362,8 @@ def _refresh_preview_evidence(
     llm_client: LlmClient,
     retriever: ArticleRetriever,
     publisher_url_overrides: dict[str, str],
+    *,
+    research_service=None,
 ) -> list[EvidenceRefreshRecord]:
     """Retrieve and enrich each selected story once, entirely in memory."""
 
@@ -383,6 +393,7 @@ def _refresh_preview_evidence(
             snippet=draft_article.summary,
             region=list(draft_article.region),
             topic_focus=list(draft_article.topic),
+            published_date=draft_article.published_date,
         )
 
         try:
@@ -396,6 +407,9 @@ def _refresh_preview_evidence(
                 evidence_retrieval_status="fetch_failed",
             )
         apply_retrieval_result(article, retrieval)
+        if research_service is not None:
+            research_service.research(article)
+        draft_article.external_research = article.external_research
 
         enrichment_error = ""
         try:
@@ -405,6 +419,7 @@ def _refresh_preview_evidence(
             enrichment_error = f"{type(exc).__name__}: {exc}"
 
         draft_article.evidence_retrieval_status = retrieval.evidence_retrieval_status
+        draft_article.factual_points = []
         if article.canonical_url and not is_google_news_url(article.canonical_url):
             draft_article.resolved_publisher_url = article.canonical_url
         if enrichment is not None:
@@ -419,12 +434,19 @@ def _refresh_preview_evidence(
             draft_article.topic = enrichment.topic or draft_article.topic
             draft_article.region = enrichment.region or draft_article.region
             draft_article.factual_points = list(enrichment.factual_points)
+        if article.external_research and article.external_research.verified:
+            draft_article.factual_points = [fact.text for fact in article.external_research.facts]
 
         limitation = _source_limitation(
             retrieval.evidence_retrieval_status,
             draft_article.factual_points,
             enrichment_error,
         )
+        if article.external_research:
+            limitation = "; ".join(article.external_research.limitations) or (
+                "Facts verified against independent sources; original publisher extraction remains unavailable."
+                if article.external_research.verified else "External research found no usable evidence; metadata only."
+            )
         record = EvidenceRefreshRecord(
             title=draft_article.title,
             original_url=original_url,
@@ -435,6 +457,9 @@ def _refresh_preview_evidence(
             factual_points=tuple(draft_article.factual_points),
             source_limitation=limitation,
             enrichment_error=enrichment_error,
+            evidence_basis=evidence_basis(article),
+            alternative_urls=tuple(source.url for source in article.external_research.sources)
+            if article.external_research else (),
         )
         refreshed[key] = (draft_article, record)
         records.append(record)
@@ -451,6 +476,7 @@ def _copy_refreshed_evidence(source: DraftArticle, target: DraftArticle) -> None
     target.factual_points = list(source.factual_points)
     target.evidence_retrieval_status = source.evidence_retrieval_status
     target.resolved_publisher_url = source.resolved_publisher_url
+    target.external_research = source.external_research
 
 
 def _source_limitation(
@@ -535,6 +561,8 @@ def _evidence_report(
                 f"- Resolved URL: {record.resolved_url or 'Not available'}",
                 f"- URL resolution status: {record.url_resolution_status or 'unknown'}",
                 f"- Evidence retrieval status: {record.evidence_retrieval_status or 'unknown'}",
+                f"- Evidence basis: {record.evidence_basis or 'Metadata or snippet only'}",
+                *(f"- Alternative source: {url}" for url in record.alternative_urls),
                 f"- Full-article evidence used: {'Yes' if record.full_article_enriched else 'No'}",
                 f"- Factual points extracted: {len(record.factual_points)}",
                 f"- Source limitations: {record.source_limitation}",

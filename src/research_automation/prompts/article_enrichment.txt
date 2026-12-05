@@ -79,6 +79,7 @@ Canonical URL: {{ canonical_url }}
 Published date: {{ published_date }}
 Snippet: {{ snippet }}
 Evidence retrieval status: {{ evidence_retrieval_status }}
+{{ external_evidence }}
 Extracted article content (may be unavailable):
 {{ article_content }}
 Region context (assignment/hints, not proof of event geography): {{ region }}

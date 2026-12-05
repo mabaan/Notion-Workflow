@@ -154,3 +154,8 @@ class NotionClient:
             raise ValueError("Block ID is missing.")
 
         return self.client.request(path=f"blocks/{block_id}", method="DELETE")
+
+    def update_block(self, block_id: str, **payload) -> dict[str, Any]:
+        """Update a single managed block without replacing page content."""
+
+        return self.client.blocks.update(block_id=block_id, **payload)

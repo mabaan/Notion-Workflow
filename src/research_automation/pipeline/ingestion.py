@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
-from research_automation.clients.llm_client import LlmClient
 from research_automation.clients.article_classifier import ArticleClassifier
+from research_automation.clients.llm_client import LlmClient
 from research_automation.clients.notion_client import NotionClient
 from research_automation.config import Settings
 from research_automation.models.article import Article
@@ -16,15 +16,19 @@ from research_automation.models.candidate import CandidateEvaluation, CandidateR
 from research_automation.models.source import SourceAttempt
 from research_automation.notion_schema import ARTICLE_QUEUE
 from research_automation.pipeline.article_retrieval import ArticleRetrievalResult
-from research_automation.pipeline.candidate_ranking import evaluate_candidate_pool
 from research_automation.pipeline.candidate_audit import write_candidate_audit
+from research_automation.pipeline.candidate_ranking import evaluate_candidate_pool
 from research_automation.pipeline.collect import CollectionResult, collect_articles
 from research_automation.pipeline.deduplicate import SeenArticleStore
-from research_automation.pipeline.discovery import DiscoveryService
 from research_automation.pipeline.direct_site_discovery import supplement_articles
-from research_automation.pipeline.google_news_resolver import GoogleNewsResolvingRetriever
+from research_automation.pipeline.discovery import DiscoveryService
+from research_automation.pipeline.google_news_resolver import (
+    GoogleNewsResolvingRetriever,
+)
 from research_automation.pipeline.luna_selection import (
-    classify_luna_candidates, enrich_luna_candidates, finish_luna_evaluation,
+    classify_luna_candidates,
+    enrich_luna_candidates,
+    finish_luna_evaluation,
 )
 from research_automation.pipeline.notion_write import create_article_queue_page
 from research_automation.pipeline.selection import (
@@ -409,7 +413,9 @@ def print_ingestion_report(
     output(f"Number collected from due feeds: {report.collected_count}")
     output(f"Number collected from discovery: {report.discovered_count}")
     if report.google_news_url_resolution_enabled:
-        from research_automation.pipeline.candidate_audit import google_news_resolution_metrics
+        from research_automation.pipeline.candidate_audit import (
+            google_news_resolution_metrics,
+        )
         resolution = google_news_resolution_metrics(report)
         output("Google News URL resolution: " + "; ".join(
             f"{key}={resolution[key]}" for key in (
@@ -498,7 +504,17 @@ def _enrichment_callable(settings, options, llm_client):
         prompt_directory=settings.prompt_directory,
         company_topics=settings.discovery_topics,
     )
-    return client.enrich_article
+    if not settings.external_research_enabled:
+        return client.enrich_article
+    from research_automation.pipeline.external_research import ExternalResearchService
+
+    research = ExternalResearchService(settings, client.verify_external_source)
+
+    def enrich_with_research(article):
+        research.research(article)
+        return client.enrich_article(article)
+
+    return enrich_with_research
 
 
 def _evaluate_luna_ingestion(
