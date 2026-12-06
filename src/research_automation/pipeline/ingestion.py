@@ -308,6 +308,8 @@ def run_ingestion(
                     queue_score=winner.queue_score,
                     selection_reason=winner.selection_reason,
                     available_properties=available_properties,
+                    approved_topics=[option['name'] for option in article_property_schema[ARTICLE_QUEUE['topic']].get('multi_select', {}).get('options', [])]
+                    if ARTICLE_QUEUE['topic'] in article_property_schema else None,
                 )
             except Exception as exc:
                 message = f"{winner.article.title}: {exc}"

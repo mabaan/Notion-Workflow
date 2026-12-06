@@ -183,6 +183,7 @@ def test_failed_publisher_researched_with_claim_provenance_and_no_snippet_claims
 class MemoryNotion:
     def __init__(self, blocks=()):
         self.blocks = []
+        self.next_id = 0
         self.properties = {"human_approval": "Use in Newsletter"}
         self.append_block_children("page", list(blocks))
 
@@ -190,11 +191,23 @@ class MemoryNotion:
         return list(self.blocks)
 
     def append_block_children(self, page_id, blocks):
+        def assign(block):
+            copied = dict(block, id=str(self.next_id))
+            self.next_id += 1
+            kind = copied['type']
+            copied[kind] = dict(copied[kind])
+            if 'children' in copied[kind]:
+                copied[kind]['children'] = [assign(child) for child in copied[kind]['children']]
+            return copied
         for block in blocks:
-            self.blocks.append(block | {"id": str(len(self.blocks))})
+            self.blocks.append(assign(block))
 
     def update_block(self, block_id, **payload):
-        next(block for block in self.blocks if block["id"] == block_id).update(payload)
+        def walk(blocks):
+            for block in blocks:
+                yield block
+                yield from walk(block[block['type']].get('children', []))
+        next(block for block in walk(self.blocks) if block["id"] == block_id).update(payload)
 
     def delete_block(self, block_id):
         self.blocks = [block for block in self.blocks if block["id"] != block_id]

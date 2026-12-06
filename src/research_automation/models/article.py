@@ -40,6 +40,7 @@ class Article:
     feed_wrapper_replaced: bool = False
     discovery_origins: list[dict] = field(default_factory=list)
     google_news_resolution: dict = field(default_factory=dict)
+    publication_kind: str = ""
 
 
 @dataclass
@@ -58,3 +59,5 @@ class EnrichedArticle:
     significance_reason: str = ""
     story_type: str = "other"
     is_new_development: bool | str = "unclear"
+    research_limitations: list[str] = field(default_factory=list)
+    editorial_implications: list[str] = field(default_factory=list)

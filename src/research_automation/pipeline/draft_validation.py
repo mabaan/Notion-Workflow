@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from research_automation.models.draft import DraftArticle
 from research_automation.pipeline.images import image_identity
 from research_automation.utils.evidence import (
+    ABSTRACT_CONTENT_LIMITATION,
     FEED_CONTENT_LIMITATION,
+    factual_evidence_text,
     has_article_evidence,
+    is_abstract_content,
     is_feed_content,
     supporting_urls,
 )
@@ -127,6 +131,7 @@ def validate_generated_draft(
         warnings.extend(_number_warnings(story, section, article, draft_kind))
         if draft_kind == "newsletter":
             warnings.extend(_editorial_warnings(story, section))
+            warnings.extend(f'{story}: {warning}' for warning in signature_date_warnings(section, article))
         warnings.extend(_status_warnings(story, section, article, draft_kind))
 
     return warnings
@@ -199,6 +204,8 @@ def _story_sections(content: str, draft_kind: DraftKind) -> list[str]:
 def _evidence_warnings(story: str, article: DraftArticle) -> list[str]:
     status = article.evidence_retrieval_status.strip()
     research = article.external_research
+    if research is None and is_abstract_content(status):
+        return [f'{story}: {ABSTRACT_CONTENT_LIMITATION}']
     if research:
         warnings = [f"{story}: external research review — {item}" for item in research.limitations]
         if research.verified:
@@ -206,7 +213,7 @@ def _evidence_warnings(story: str, article: DraftArticle) -> list[str]:
         warnings.append(f"{story}: external research {research.status}; use metadata cautiously and allow a shorter draft.")
         return warnings
     if not status and not article.factual_points:
-        return [f"{story}: Research Notes are missing; checks rely on the summary only."]
+        return [f"{story}: Research Notes are missing; summaries cannot support factual claims. Obtain source evidence."]
     if not has_article_evidence(status):
         return [
             f"{story}: evidence retrieval status is {status or 'unknown'}; "
@@ -261,8 +268,7 @@ def _number_warnings(
     article: DraftArticle,
     draft_kind: DraftKind,
 ) -> list[str]:
-    research = article.external_research
-    evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else "\n".join([*article.factual_points, article.summary])
+    evidence = factual_evidence_text(article)
     if article.published_date:
         evidence += '\nPublisher publication date: ' + article.published_date.strftime('%B %d, %Y')
     supported = _numeric_claims(evidence)
@@ -276,7 +282,7 @@ def _number_warnings(
         reported.add(key)
         warnings.append(
             f"{story}: numerical claim \"{claim.display}\" was not matched to "
-            "this article's factual points or summary; review it as a possible mismatch."
+            "this article's source evidence or Research Notes; review it as a possible mismatch."
         )
     return warnings
 
@@ -284,6 +290,7 @@ def _number_warnings(
 def _numeric_claims(text: str) -> list[NumericClaim]:
     claims: list[NumericClaim] = []
     without_urls = _URL_RE.sub(" ", text or "")
+    without_urls = re.sub(r'\bthree[- ]quarters\b', '75%', without_urls, flags=re.IGNORECASE)
     without_dates = _DATE_RE.sub(
         lambda match: _append_date_claim(claims, match),
         without_urls,
@@ -567,6 +574,31 @@ def _status_warnings(story, section, article, draft_kind):
     return warnings
 
 
+def signature_date_warnings(text: str, article: DraftArticle) -> list[str]:
+    """Require an explicit dated signature statement, beyond publication metadata."""
+
+    pattern = re.compile(
+        r'\bsigned\b[^.!?\n]{0,160}?\bon\s+'
+        r'(\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})', re.IGNORECASE,
+    )
+
+    def dates(value):
+        found = set()
+        for raw in pattern.findall(value):
+            for shape in ('%d %B %Y', '%d %b %Y', '%B %d %Y', '%b %d %Y'):
+                try:
+                    found.add(datetime.strptime(raw.replace(',', ''), shape).date())
+                    break
+                except ValueError:
+                    continue
+        return found
+
+    evidence = factual_evidence_text(article)
+    if dates(text) - dates(evidence):
+        return ['A signature date lacks an explicit dated signature statement in the supplied source; distinguish it from publication or announcement timing.']
+    return []
+
+
 def _funding_qualification_warnings(label, text, article):
     research = article.external_research
     if not research or not research.verified:
@@ -574,7 +606,10 @@ def _funding_qualification_warnings(label, text, article):
     evidence = ' '.join(fact.text for fact in research.facts).casefold()
     if 'up to' not in evidence:
         return []
-    targets = {claim.value for claim in _numeric_claims(evidence) if claim.unit in {'million', 'billion', 'trillion'}}
+    # Do not treat a separate historical co-financing total as the new up-to target.
+    qualified_amounts = [fact.text for fact in research.facts if re.search(r'\bup to\b', fact.text, re.I)]
+    targets = {claim.value for amount in qualified_amounts for claim in _numeric_claims(amount)
+               if claim.unit in {'million', 'billion', 'trillion'}}
     for sentence in re.split(r'(?<=[.!?])\s+|\n', text.casefold()):
         if re.search(r'\b(?:up to|target|aims?|plans?|intended|seeks?|could|may|might|not|no|whether)\b', sentence):
             continue

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -19,12 +19,20 @@ from research_automation.notion_schema import (
 )
 from research_automation.pipeline.images import markdown_image_match
 from research_automation.utils import notion_properties as props
+from research_automation.utils.editorial_notes import split_editorial_points
 from research_automation.utils.evidence import (
+    ABSTRACT_CONTENT_LIMITATION,
     FEED_CONTENT_LIMITATION,
     evidence_basis,
+    is_abstract_content,
     is_feed_content,
 )
+from research_automation.utils.evidence_selection import select_factual_points
+from research_automation.utils.research_metadata import metadata_toggle
+from research_automation.utils.topics import normalize_topics
 from research_automation.utils.urls import is_google_news_url
+
+logger = logging.getLogger(__name__)
 
 
 def create_article_queue_page(
@@ -38,6 +46,7 @@ def create_article_queue_page(
     queue_score: float | None = None,
     selection_reason: str = "",
     available_properties: set[str] | None = None,
+    approved_topics: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create one complete winner page after enrichment and final selection."""
 
@@ -90,6 +99,12 @@ def create_article_queue_page(
             properties[ARTICLE_QUEUE["selection_reason"]] = props.rich_text(
                 selection_reason
             )
+    if approved_topics is not None:
+        topics = enriched.topic if enriched is not None else article.topic_focus
+        properties[ARTICLE_QUEUE['topic']] = props.multi_select(normalize_topics(topics, approved_topics))
+        unknown = [topic for topic in topics if not normalize_topics([topic], approved_topics)]
+        if unknown:
+            logger.warning('Topic labels omitted because they are not existing approved options: %s', unknown)
     children = _research_note_blocks(article, enriched) if enriched is not None else []
     return notion.create_page(
         database_id=database_id,
@@ -243,20 +258,28 @@ def _research_note_blocks(
     blocks.append(_paragraph_block(f"Evidence retrieval status: {status or 'Unknown'}"))
     blocks.append(_paragraph_block(f"Original publisher: {article.source_name}"))
     blocks.append(_paragraph_block(f"Evidence basis: {evidence_basis(article)}"))
+    if article.publication_kind:
+        blocks.append(_paragraph_block(f'Publication kind: {article.publication_kind}'))
     if is_feed_content(article.evidence_retrieval_status):
         blocks.append(_paragraph_block(FEED_CONTENT_LIMITATION))
     research = article.external_research
-    points = enriched.factual_points
+    points = select_factual_points(enriched.factual_points)
+    limitations = list(enriched.research_limitations)
+    implications = list(enriched.editorial_implications)
     if research and research.verified:
         points = [
             f"{fact.text} [Source: {', '.join(fact.source_urls)}]"
             for fact in research.facts
         ]
+    else:
+        points, point_limits, point_implications = split_editorial_points(points)
+        limitations.extend(point_limits)
+        implications.extend(point_implications)
     if points:
         blocks.append(_rich_text_block("heading_3", "Key Factual Points"))
         blocks.extend(
             _rich_text_block("bulleted_list_item", point[:1800])
-            for point in points[:8]
+            for point in points
             if point.strip()
         )
     if research:
@@ -268,15 +291,18 @@ def _research_note_blocks(
                 f"{source.organization} | {source.published_date or 'Publication date unknown'} | "
                 f"Source text retrieved: {source.text_retrieved} | {source.url}",
             ))
-        blocks.extend(_paragraph_block(f"Research limitation: {item}") for item in research.limitations)
+        limitations.extend(research.limitations)
+    if implications:
+        blocks.append(_rich_text_block('heading_3', 'Editorial Implications (analysis)'))
+        blocks.extend(_rich_text_block('bulleted_list_item', point) for point in dict.fromkeys(implications))
+    if is_abstract_content(article.evidence_retrieval_status):
+        limitations.append(ABSTRACT_CONTENT_LIMITATION)
+    if limitations:
+        blocks.append(_rich_text_block('heading_3', 'Research Limitations (supplied material)'))
+        blocks.extend(_rich_text_block('bulleted_list_item', point) for point in dict.fromkeys(limitations))
+    if research:
         # A bounded machine-readable copy preserves claim attribution across reads.
-        metadata = json.dumps({"external_research": research.to_dict()}, ensure_ascii=False)
-        blocks.append({"object": "block", "type": "code", "code": {
-            "language": "json", "rich_text": [
-                {"type": "text", "text": {"content": metadata[start:start + 1800]}}
-                for start in range(0, len(metadata), 1800)
-            ],
-        }})
+        blocks.append(metadata_toggle(research))
     return blocks
 
 

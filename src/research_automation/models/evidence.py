@@ -30,6 +30,7 @@ class ExternalResearch:
     sources: list[EvidenceSource] = field(default_factory=list)
     facts: list[EvidenceFact] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    diagnostics: list[dict] = field(default_factory=list)
 
     @property
     def verified(self) -> bool:
@@ -47,4 +48,5 @@ class ExternalResearch:
             sources=[EvidenceSource(**item) for item in data.get("sources", [])],
             facts=[EvidenceFact(**item) for item in data.get("facts", [])],
             limitations=list(data.get("limitations", [])),
+            diagnostics=list(data.get("diagnostics", []))[:40],
         )

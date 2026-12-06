@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,10 +30,15 @@ from research_automation.pipeline.draft_validation import (
     validate_newsletter_images,
     validate_social_draft,
 )
+from research_automation.pipeline.editorial_review import review_newsletter
 from research_automation.pipeline.external_research import ExternalResearchService
 from research_automation.pipeline.images import (
     ArticleImageResolver,
     inject_story_images,
+)
+from research_automation.pipeline.newsletter_review_report import (
+    newsletter_review_report,
+    save_review_candidate,
 )
 from research_automation.pipeline.notion_write import (
     mark_newsletter_ready_for_review,
@@ -156,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
         api_key=settings.openai_api_key,
         prompt_directory=settings.prompt_directory,
         company_topics=settings.discovery_topics,
+        newsletter_contact_url=settings.newsletter_contact_url,
     )
 
     week_start = weekly_pages.week.start.isoformat()
@@ -169,20 +176,28 @@ def main(argv: list[str] | None = None) -> None:
             week_end,
             format_newsletter_articles_for_prompt(newsletter_articles),
         )
-        newsletter_draft = inject_story_images(newsletter_draft, newsletter_articles)
+        editorial = review_newsletter(newsletter_draft, newsletter_articles, settings, llm_client)
+        newsletter_draft = inject_story_images(editorial.content, newsletter_articles)
         newsletter_warnings = [
             *validate_newsletter_draft(newsletter_draft, newsletter_articles),
             *validate_newsletter_images(newsletter_articles),
+            *editorial.warnings,
         ]
         print_validation_warnings("Newsletter", newsletter_warnings)
-        replace_generated_section(
-            notion,
-            weekly_pages.newsletter_id,
-            "newsletter_draft",
-            newsletter_draft,
-        )
-        mark_newsletter_ready_for_review(notion, weekly_pages.newsletter_id)
-        print(f"Newsletter draft updated with {len(newsletter_articles)} approved articles.")
+        if settings.newsletter_semantic_verification_enabled:
+            review_dir = save_review_candidate(
+                settings.local_state_path.parent / '.preview' / 'weekly_drafts',
+                week_start, newsletter_articles, newsletter_warnings, editorial,
+            )
+            print(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}; review files: {review_dir}')
+        if editorial.may_replace_saved_draft:
+            replace_generated_section(
+                notion, weekly_pages.newsletter_id, "newsletter_draft", newsletter_draft,
+            )
+            mark_newsletter_ready_for_review(notion, weekly_pages.newsletter_id)
+            print(f"Newsletter draft updated with {len(newsletter_articles)} approved articles.")
+        else:
+            print('Newsletter requires human review. Existing newsletter content and review status were preserved.')
     else:
         print("No newsletter-approved articles found for the current week.")
 
@@ -269,6 +284,7 @@ def _run_preview(
 
     newsletter_warnings: list[str] = []
     social_warnings: list[str] = []
+    editorial = None
     llm_client = None
     if newsletter_articles or social_articles:
         llm_client = LlmClient(
@@ -277,6 +293,7 @@ def _run_preview(
             api_key=settings.openai_api_key,
             prompt_directory=settings.prompt_directory,
             company_topics=settings.discovery_topics,
+            newsletter_contact_url=settings.newsletter_contact_url,
         )
 
     refresh_records: list[EvidenceRefreshRecord] = []
@@ -297,10 +314,18 @@ def _run_preview(
             week.end.isoformat(),
             format_newsletter_articles_for_prompt(newsletter_articles),
         )
+        editorial = review_newsletter(newsletter_draft, newsletter_articles, settings, llm_client)
+        newsletter_draft = editorial.content
+        if settings.newsletter_semantic_verification_enabled:
+            review_path = preview_dir / 'newsletter_editorial_review.json'
+            review_path.write_text(json.dumps(editorial.to_dict(), indent=2, ensure_ascii=False), encoding='utf-8')
+            created_paths.append(review_path)
+            output(f'Newsletter semantic status: {editorial.status}; requests: {editorial.requests}')
         newsletter_warnings = validate_newsletter_draft(
             newsletter_draft,
             newsletter_articles,
         )
+        newsletter_warnings.extend(editorial.warnings)
         newsletter_path = preview_dir / (
             "newsletter_evidence_preview.md"
             if refresh_evidence
@@ -331,6 +356,7 @@ def _run_preview(
             refresh_records,
             newsletter_warnings,
             social_warnings,
+            newsletter_titles={article.title for article in newsletter_articles},
         )
     else:
         summary = _preview_summary(
@@ -341,6 +367,8 @@ def _run_preview(
             newsletter_warnings,
             social_warnings,
         )
+    if newsletter_articles:
+        summary += "\n" + newsletter_review_report(newsletter_articles, newsletter_warnings, editorial, include_warnings=False)
     summary_path.write_text(summary, encoding="utf-8")
     created_paths.append(summary_path)
 
@@ -390,7 +418,7 @@ def _refresh_preview_evidence(
             canonical_url=retrieval_url,
             source_name=draft_article.source_name,
             source_page_id="",
-            snippet=draft_article.summary,
+            snippet='',  # Stored enrichment is not an original publisher/feed excerpt.
             region=list(draft_article.region),
             topic_focus=list(draft_article.topic),
             published_date=draft_article.published_date,
@@ -410,6 +438,8 @@ def _refresh_preview_evidence(
         if research_service is not None:
             research_service.research(article)
         draft_article.external_research = article.external_research
+        draft_article.publisher_text = article.article_text
+        draft_article.publication_kind = article.publication_kind
 
         enrichment_error = ""
         try:
@@ -423,6 +453,8 @@ def _refresh_preview_evidence(
         if article.canonical_url and not is_google_news_url(article.canonical_url):
             draft_article.resolved_publisher_url = article.canonical_url
         if enrichment is not None:
+            draft_article.research_limitations = list(enrichment.research_limitations)
+            draft_article.editorial_implications = list(enrichment.editorial_implications)
             draft_article.summary = enrichment.summary or draft_article.summary
             draft_article.why_it_matters = (
                 enrichment.why_it_matters or draft_article.why_it_matters
@@ -477,6 +509,10 @@ def _copy_refreshed_evidence(source: DraftArticle, target: DraftArticle) -> None
     target.evidence_retrieval_status = source.evidence_retrieval_status
     target.resolved_publisher_url = source.resolved_publisher_url
     target.external_research = source.external_research
+    target.publisher_text = source.publisher_text
+    target.publication_kind = source.publication_kind
+    target.research_limitations = list(source.research_limitations)
+    target.editorial_implications = list(source.editorial_implications)
 
 
 def _source_limitation(
@@ -491,12 +527,12 @@ def _source_limitation(
             return "No retrieval limitation identified; facts came from extracted article text."
         return "Article text was extracted, but enrichment returned no factual points."
     if retrieval_status.casefold() == "blocked":
-        return "Publisher blocked retrieval; enrichment used legacy summary context only."
+        return "Publisher blocked retrieval; source evidence is missing. Hold factual reporting for human research."
     if retrieval_status.casefold() == "insufficient_content":
-        return "Publisher page lacked sufficient extractable text; legacy summary fallback used."
+        return "Publisher page lacked sufficient extractable text; hold factual reporting for human research."
     return (
         f"Full article text was unavailable ({retrieval_status or 'unknown status'}); "
-        "enrichment used legacy summary context only."
+        "hold factual reporting for human research."
     )
 
 
@@ -531,6 +567,8 @@ def _evidence_report(
     records: list[EvidenceRefreshRecord],
     newsletter_warnings: list[str],
     social_warnings: list[str],
+    *,
+    newsletter_titles: set[str] | None = None,
 ) -> str:
     full_count = sum(record.full_article_enriched for record in records)
     lines = [
@@ -570,11 +608,9 @@ def _evidence_report(
         )
         if record.enrichment_error:
             lines.append(f"- Enrichment error: {record.enrichment_error}")
-        lines.append("- Important facts and figures:")
-        lines.extend(
-            [f"  - {point}" for point in record.factual_points]
-            or ["  - None extracted."]
-        )
+        if record.title not in (newsletter_titles or set()):
+            lines.append("- Evidence points (derived enrichment requires source checking):")
+            lines.extend([f"  - {point}" for point in record.factual_points] or ["  - None extracted."])
         lines.append("- Validation warnings:")
         lines.extend([f"  - {warning}" for warning in warnings] or ["  - None."])
 
@@ -642,7 +678,7 @@ def _preview_summary(
                 "",
                 "## Important limitation",
                 "All selected articles lack Research Notes. This preview evaluates only "
-                "the legacy summary fallback, not evidence-grounded generation.",
+                "missing source evidence, not evidence-grounded generation. Summaries cannot supply missing facts; hold for human research.",
             ]
         )
     return "\n".join(lines).strip() + "\n"

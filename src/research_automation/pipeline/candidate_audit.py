@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from datetime import datetime
-from dataclasses import asdict
 import json
+from collections import Counter, defaultdict
+from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from statistics import median
 from uuid import uuid4
 
-from research_automation.utils.hashing import build_url_hash
-from research_automation.utils.urls import url_hostname
 from research_automation.pipeline.direct_site_discovery import acquisition_method
 from research_automation.utils.evidence import is_feed_content
+from research_automation.utils.hashing import build_url_hash
+from research_automation.utils.urls import url_hostname
 
 
 def _canonical_id(url):
@@ -223,6 +223,12 @@ def build_candidate_audit(report) -> dict:
             "enrichment_skipped": not result.enrichment_attempted,
             "enriched": enriched is not None,
             "evidence_retrieval_status": article.evidence_retrieval_status,
+            "publication_kind": article.publication_kind,
+            "external_research": ({
+                "status": article.external_research.status,
+                "limitations": article.external_research.limitations,
+                "diagnostics": article.external_research.diagnostics,
+            } if article.external_research else None),
             "relevance": enriched.relevance_score if enriched else None,
             "story_type": getattr(enriched, "story_type", None),
             "is_new_development": getattr(enriched, "is_new_development", None),

@@ -1,0 +1,44 @@
+{
+  "description": "Manually checked verbatim excerpts from Phase 2 captures. Event verdicts are mocked for offline routing tests. No claim of new automatic evidence selection or generation.",
+  "cases": {
+    "isdb": {
+      "title": "Islamic Development Bank to mobilise $750m for food security - Arabian Gulf Business Insight | AGBI",
+      "original_url": "https://www.agbi.com/agriculture/2026/10/islamic-development-bank-to-mobilise-750m-for-food-security",
+      "original_status": "fetch_failed",
+      "source_url": "https://www.isdb.org/news/isdb-and-ifad-scale-up-partnership-to-mobilize-us750-million-for-food-systems-and-rural-transformation",
+      "published_date": "",
+      "prior_point_count": 7,
+      "facts": [
+        "Bangkok, 14 October 2026. The Islamic Development Bank (IsDB) and the International Fund for Agricultural Development (IFAD) are stepping up joint investment in food systems and rural transformation.",
+        "Under a newly signed agreement, the two institutions aim to mobilize up to US$750 million in co-financing to drive sustainable agricultural development.",
+        "Together, they will scale up investments to advance their shared goals: transforming rural economies, eradicating poverty, and strengthening food security.",
+        "Under the new Cooperation and Co-financing Agreement, the IsDB and IFAD are developing a joint action plan to translate this ambitious goal into tangible investments.",
+        "The plan will broaden cooperation across critical areas, including agribusiness value chains, market access, rural finance and financial inclusion, climate adaptation, sustainable natural resource management, and water access.",
+        "The agreement paves the way for expanded private-sector operations to support agribusinesses and rural small- to medium-sized enterprises.",
+        "Participating affiliates include the Islamic Corporation for the Development of the Private Sector (ICD), the International Islamic Trade Finance Corporation (ITFC), and the Islamic Corporation for the Insurance of Investment and Export Credit (ICIEC).",
+        "This landmark agreement marks a dynamic new chapter in a partnership that began in 1980.",
+        "Since then, IsDB and IFAD have successfully co-financed 29 projects with a combined value of approximately US$1.45 billion.",
+        "The new US$750 million target underscores a bold, joint commitment to accelerate this cooperation and deliver transformative investment at greater scale across common member countries."
+      ]
+    },
+    "metro": {
+      "title": "Riyadh Royal Commission Bolsters Metro Fleet with Purchase of 94 New Trains - وكالة الأنباء السعودية",
+      "original_url": "https://news.google.com/rss/articles/CBMiSkFVX3lxTE5nc1NWZFZLM0k3a29xNzdOc2czbTRLdFJjd0FpMlM1b1JZZ051aURSYWNpSndzUGpJY19KRWRvbDVBMXVvSFQyWGxn?oc=5",
+      "original_status": "insufficient_content",
+      "source_url": "https://saudigazette.com.sa/article/665382/saudi-arabia/riyadh-metro-orders-94-new-trains-for-sr55-billion-boosting-capacity-60",
+      "published_date": "2026-10-13T17:25:03+03:00",
+      "prior_point_count": 5,
+      "facts": [
+        "The Royal Commission for Riyadh City (RCRC) has signed contracts worth approximately SR5.5 billion to purchase 94 additional trains for the Riyadh Metro, increasing the network's passenger capacity by 60%.",
+        "The new trains will expand the metro fleet from 183 to 277, with deliveries scheduled to begin in phases in 2028, RCRC announced Tuesday.",
+        "German engineering company Siemens and French rail manufacturer Alstom will execute the contracts, covering train manufacturing, onboard systems, equipment and associated services.",
+        "The new trains will undergo testing and operational trials before entering service in phases, depending on the readiness of each delivery batch.",
+        "Average metro ridership increased by approximately 25% between January and September 2026 compared with the same period in 2025.",
+        "The expansion is designed to accommodate growing demand for public transportation ahead of Expo 2030 Riyadh and the 2034 FIFA World Cup, as well as the continued development of residential, commercial and entertainment destinations across the capital.",
+        "The Red Line will see the largest capacity increase at 142%, followed by the Yellow Line at 116% and the Blue Line at 60%.",
+        "RCRC CEO Ibrahim Al-Sultan revealed during the 37th Government Press Conference on Monday that the metro has carried more than 300 million passengers since operations began.",
+        "An RCRC survey found that 83% of Riyadh Metro passengers use the network daily, reflecting its growing role in commuting to workplaces, educational institutions and commercial destinations."
+      ]
+    }
+  }
+}

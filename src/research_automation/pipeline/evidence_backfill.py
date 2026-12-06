@@ -3,8 +3,12 @@
 import json
 
 from research_automation.models.evidence import ExternalResearch
-
-REFRESH_MARKER = "AUTOMATION:external_research"
+from research_automation.utils.research_metadata import (
+    REFRESH_MARKER,
+    metadata_blocks,
+    metadata_toggle,
+    technical_children,
+)
 
 
 def refresh_block_research(block):
@@ -35,21 +39,27 @@ def apply_evidence_backfill(notion, page_id, research: ExternalResearch):
     if not research.verified:
         raise ValueError("Backfill requires verified external evidence.")
     blocks = notion.list_block_children(page_id)
-    managed = [block for block in blocks if is_research_refresh(block)]
-    metadata = json.dumps({"external_research": research.to_dict()}, ensure_ascii=False)
-    code = {
-        "language": "json",
-        "caption": [{"type": "text", "text": {"content": REFRESH_MARKER}}],
-        "rich_text": [
-            {"type": "text", "text": {"content": metadata[start : start + 1800]}}
-            for start in range(0, len(metadata), 1800)
-        ],
-    }
-    if managed:
-        notion.update_block(managed[0]["id"], code=code)
-        for duplicate in managed[1:]:
-            notion.delete_block(duplicate["id"])
+    managed = [(code, parent) for code, parent in metadata_blocks(blocks, notion) if is_research_refresh(code)]
+    wrapped = next(((code, parent) for code, parent in managed if parent.get('type') == 'toggle'), None)
+    toggle = metadata_toggle(research, refresh=True)
+    if wrapped:
+        notion.update_block(wrapped[0]['id'], code=toggle['toggle']['children'][0]['code'])
     else:
-        notion.append_block_children(
-            page_id, [{"object": "block", "type": "code", "code": code}]
+        # Append first: a failed migration never destroys the previous evidence.
+        # An ambiguous successful append is found by the next read, so retry is safe.
+        notion.append_block_children(page_id, [toggle])
+    deleted = set()
+    for code, parent in managed:
+        if wrapped and code['id'] == wrapped[0]['id']:
+            continue
+        # A duplicate child may share the retained toggle or live beside human
+        # notes. Remove its code only in those cases, preserving sibling content.
+        remove_parent = (
+            parent.get('type') == 'toggle'
+            and (not wrapped or parent['id'] != wrapped[1]['id'])
+            and all(is_research_refresh(child) for child in technical_children(parent, notion))
         )
+        target = parent['id'] if remove_parent else code['id']
+        if target not in deleted:
+            notion.delete_block(target)
+            deleted.add(target)
