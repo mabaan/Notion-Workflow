@@ -439,6 +439,7 @@ def _refresh_preview_evidence(
             research_service.research(article)
         draft_article.external_research = article.external_research
         draft_article.publisher_text = article.article_text
+        draft_article.publication_kind = article.publication_kind
 
         enrichment_error = ""
         try:
@@ -452,6 +453,8 @@ def _refresh_preview_evidence(
         if article.canonical_url and not is_google_news_url(article.canonical_url):
             draft_article.resolved_publisher_url = article.canonical_url
         if enrichment is not None:
+            draft_article.research_limitations = list(enrichment.research_limitations)
+            draft_article.editorial_implications = list(enrichment.editorial_implications)
             draft_article.summary = enrichment.summary or draft_article.summary
             draft_article.why_it_matters = (
                 enrichment.why_it_matters or draft_article.why_it_matters
@@ -507,6 +510,9 @@ def _copy_refreshed_evidence(source: DraftArticle, target: DraftArticle) -> None
     target.resolved_publisher_url = source.resolved_publisher_url
     target.external_research = source.external_research
     target.publisher_text = source.publisher_text
+    target.publication_kind = source.publication_kind
+    target.research_limitations = list(source.research_limitations)
+    target.editorial_implications = list(source.editorial_implications)
 
 
 def _source_limitation(

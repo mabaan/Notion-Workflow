@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
+from hashlib import sha256
 
 import httpx
 from openai import OpenAIError
@@ -79,11 +80,13 @@ def source_priority(url: str) -> int:
 def research_queries(article: Article) -> list[str]:
     # Retain named entities, amounts and event wording instead of expanding guessed entities.
     title = " ".join(article.title.split())[:300]
+    if article.source_name:
+        title = re.split(r'\s+[-|]\s+' + re.escape(article.source_name) + r'(?:\b|$)', title, maxsplit=1, flags=re.I)[0]
     timeframe = (
         article.published_date.strftime("%B %Y") if article.published_date else ""
     )
     return [
-        f"{title} {timeframe} official announcement".strip(),
+        f"{title} official announcement".strip(),
         f"{title} {timeframe}".strip(),
     ]
 
@@ -133,13 +136,66 @@ def event_anchors_match(article: Article, text: str) -> bool:
     )
 
 
-def is_complete_source_statement(point: str, text: str) -> bool:
-    """Keep qualifiers while recognizing closing quotes and initial datelines."""
+def _statement_spans(text):
+    masked = re.sub(r'\b(?:Dr|Mr|Mrs|Ms|Prof|Co|Ltd|Inc|Fig|No|St|vs|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.',
+                    lambda match: match.group()[:-1] + '\ue000', text)
+    start = 0
+    for match in re.finditer(r'[.!?]["”’\)\]]*(?:\s+|(?=[A-Z])|$)', masked):
+        end = match.end()
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        left = start
+        while left < end and text[left].isspace():
+            left += 1
+        yield left, end
+        start = match.end()
 
-    if point not in text or point[-1:] not in ".!?":
+
+def candidate_statements(text: str) -> dict[str, str]:
+    """Stable IDs for eligible complete statements in the existing verifier call."""
+    if text.startswith('Source publication metadata:') and '\nSource text:\n' in text:
+        text = text.split('\nSource text:\n', 1)[1]
+    text = ' '.join(text.split())
+    statements = []
+    dateline = ''
+    for start, end in _statement_spans(text):
+        point = text[start:end].strip('"“”‘’')
+        if re.fullmatch(r'[A-Z][A-Za-z ,–—-]+,? \d{1,2} [A-Z][a-z]+ \d{4}\.', point):
+            dateline = point
+            continue
+        if dateline:
+            combined = dateline + ' ' + point
+            if len(combined.split()) <= 55 and len(combined) <= 400:
+                point = combined
+            dateline = ''
+        if 5 <= len(point.split()) <= 55 and len(point) <= 400:
+            statements.append(point)
+    return {f's{index}': point for index, point in enumerate(statements[:MAX_CANDIDATE_POINTS], 1)}
+
+
+def is_complete_source_statement(point: str, text: str) -> bool:
+    """Require both boundaries, allowing adjacent sentences but not a Dr. fragment."""
+    if not point or point[-1:] not in '.!?':
         return False
-    prefix = text[:text.find(point)].rstrip().rstrip('"\u201c\u201d\u2018\u2019)]').rstrip()
-    return not prefix or prefix[-1:] in ".!?" or bool(re.fullmatch(r"[A-Z][A-Z ,]{1,60}\s*[—–-]", prefix))
+    text = ' '.join(text.split())
+    starts, ends = set(), set()
+    for start, end in _statement_spans(text):
+        starts.add(start)
+        while start < end and text[start] in '"“‘':
+            start += 1
+            starts.add(start)
+        while end > start and text[end - 1] in '"”’)]':
+            end -= 1
+        ends.add(end)
+        dateline = re.match(r'[A-Z][A-Z ,]{1,60}\s*[—–-]\s*', text[start:end])
+        if dateline:
+            starts.add(start + dateline.end())
+    return any(match.start() in starts and match.end() in ends for match in re.finditer(re.escape(point), text))
+
+
+def _trace(result, stage, **details):
+    if len(result.diagnostics) < 40:
+        result.diagnostics.append({'stage': stage, **details})
 
 
 @dataclass
@@ -208,6 +264,7 @@ class ExternalResearchService:
                             "External research search budget exhausted."
                         )
                         result.status = "budget_exhausted"
+                        _trace(result, 'search', query=query, outcome='budget_exhausted')
                         break
                     self.searches_used += 1
                     self.search_cache[query] = search.search_web(
@@ -217,6 +274,8 @@ class ExternalResearchService:
                 candidates = self.search_cache[query][
                     : self.settings.external_research_results_per_query
                 ]
+                _trace(result, 'search', query=query, request_count=self.searches_used,
+                       candidate_urls=[str(item.get('url', '')) for item in candidates])
                 for candidate in sorted(
                     candidates,
                     key=lambda item: source_priority(str(item.get("url", ""))),
@@ -227,6 +286,7 @@ class ExternalResearchService:
                         or not url.startswith(("https://", "http://"))
                         or source_priority(url) > 2
                     ):
+                        _trace(result, 'candidate', url=url, outcome='skipped_duplicate_or_ineligible', priority=source_priority(url))
                         continue
                     seen.add(url)
                     if attempts >= self.settings.external_research_sources_per_article:
@@ -277,6 +337,9 @@ class ExternalResearchService:
                         ).retrieve(source_article)
                 self.source_cache[url] = retrieval
             retrieval = self.source_cache[url]
+            _trace(result, 'retrieval', url=url, status=retrieval.evidence_retrieval_status,
+                   text_characters=len(retrieval.article_text), publication_date=retrieval.source_publication_date,
+                   text_sha256=sha256(retrieval.article_text.encode('utf-8')).hexdigest())
             if (
                 retrieval.evidence_retrieval_status != "extracted"
                 or len(retrieval.article_text.strip()) < MINIMUM_TEXT_CHARS
@@ -312,6 +375,8 @@ class ExternalResearchService:
                 "details_match",
                 "location_compatible",
             )
+            _trace(result, 'event_verification', url=source_url,
+                   checks={name: verdict.get(name) for name in checks}, conflicts=verdict.get('conflicts', [])[:3])
             if not all(verdict.get(name) is True for name in checks):
                 failed_checks = ', '.join(name for name in checks if verdict.get(name) is not True)
                 result.limitations.append(
@@ -331,15 +396,21 @@ class ExternalResearchService:
             text = " ".join(retrieval.article_text.split())
             facts = []
             corroborated = False
-            for point in verdict.get("facts", [])[:MAX_CANDIDATE_POINTS]:
+            indexed = candidate_statements(text)
+            proposed = [indexed.get(key, '') for key in verdict.get('fact_ids', [])[:MAX_CANDIDATE_POINTS]] if 'fact_ids' in verdict else verdict.get('facts', [])[:MAX_CANDIDATE_POINTS]
+            rejected_points = []
+            for point in proposed:
                 # Store short complete source sentences. The model cannot rewrite status or allocations.
                 if not isinstance(point, str):
+                    rejected_points.append({'reason': 'not_a_string'})
                     continue
                 point = " ".join(point.split())
                 size = len(point.split())
                 if not 5 <= size <= 55 or len(point) > 400:
+                    rejected_points.append({'reason': 'empty_unknown_id_or_size_limit', 'text': point[:400]})
                     continue
                 if not is_complete_source_statement(point, text):
+                    rejected_points.append({'reason': 'not_a_complete_exact_source_statement', 'text': point[:400]})
                     continue
                 existing = next(
                     (fact for fact in result.facts if fact.text == point), None
@@ -353,12 +424,17 @@ class ExternalResearchService:
                     facts.append(EvidenceFact(point, source_url))
             source_selection = set(select_factual_points(fact.text for fact in facts))
             facts = [fact for fact in facts if fact.text in source_selection]
+            _trace(result, 'evidence_selection', url=source_url, source_statement_count=len(indexed),
+                   proposed_count=len(proposed), accepted_count=len(facts), corroborated=corroborated,
+                   rejected=rejected_points[:8])
+            if not facts and not corroborated:
+                result.limitations.append(f'Source event verified but no complete eligible factual points retained: {source_url}')
             if facts or corroborated:
                 result.sources.append(
                     EvidenceSource(
                         source_url,
                         url_hostname(source_url),
-                        publication_date or str(verdict.get("published_date") or "")[:40],
+                        publication_date,
                     )
                 )
                 combined = [*result.facts, *facts]
@@ -367,6 +443,8 @@ class ExternalResearchService:
                 result.limitations.extend(
                     str(value)[:400] for value in verdict.get("limitations", [])[:4]
                 )
+                if not publication_date:
+                    result.limitations.append(f'Source publication date not established by retrieved publication metadata: {source_url}')
         except (
             httpx.HTTPError,
             OpenAIError,

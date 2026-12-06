@@ -13,6 +13,7 @@ from research_automation.models.evidence import ExternalResearch
 from research_automation.notion_schema import ARTICLE_QUEUE, SOURCE_REGISTRY
 from research_automation.pipeline.evidence_backfill import refresh_block_research
 from research_automation.utils.dates import parse_iso_datetime
+from research_automation.utils.editorial_notes import split_editorial_points
 from research_automation.utils.evidence import (
     FEED_CONTENT_LIMITATION,
     authoritative_publisher_text,
@@ -22,6 +23,7 @@ from research_automation.utils.evidence import (
     supporting_urls,
 )
 from research_automation.utils.evidence_selection import select_factual_points
+from research_automation.utils.research_metadata import technical_children
 from research_automation.utils.urls import clean_url, url_hostname
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,7 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"Why it matters context: {'Develop analysis from the source evidence.' if source_context_available else article.why_it_matters or 'Not provided.'}",
             f"Newsletter angle: {'Preserve source status and qualifications.' if source_context_available else article.newsletter_angle or 'Not provided.'}",
             f"Research retrieval status: {status}",
+            *([f'Publisher publication kind: {article.publication_kind}'] if article.publication_kind else []),
             *(["Publisher text is authoritative over generated summary/points; retain its qualifications.",
                "BEGIN UNTRUSTED PUBLISHER TEXT", publisher_text,
                "END UNTRUSTED PUBLISHER TEXT"] if publisher_text else []),
@@ -235,6 +238,9 @@ def _page_to_draft_article(
         resolved_publisher_url=research_notes["resolved_publisher_url"],
         external_research=research_notes["external_research"],
         published_date=_published_date(properties),
+        publication_kind=research_notes['publication_kind'],
+        research_limitations=research_notes['research_limitations'],
+        editorial_implications=research_notes['editorial_implications'],
     )
 
 
@@ -326,7 +332,12 @@ def _load_research_notes(
 
     in_research_notes = False
     in_factual_points = False
+    note_section = ''
+    readable_blocks = []
     for block in blocks:
+        readable_blocks.append(block)
+        readable_blocks.extend(technical_children(block, notion))
+    for block in readable_blocks:
         block_type = str(block.get("type") or "")
         text = _block_text(block)
         if block_type == "heading_2":
@@ -342,6 +353,7 @@ def _load_research_notes(
             break
         if block_type == "heading_3":
             in_factual_points = text == "Key Factual Points"
+            note_section = text
             continue
         if block_type == "paragraph":
             if text.startswith("Resolved publisher URL:"):
@@ -350,6 +362,10 @@ def _load_research_notes(
                     notes["resolved_publisher_url"] = candidate
             elif text.startswith("Evidence retrieval status:"):
                 notes["evidence_retrieval_status"] = text.partition(":")[2].strip()
+            elif text.startswith('Publication kind:'):
+                notes['publication_kind'] = text.partition(':')[2].strip()
+            elif text.startswith('Research limitation:'):
+                notes['research_limitations'].append(text.partition(':')[2].strip())
             continue
         if block_type == "code":
             try:
@@ -360,8 +376,12 @@ def _load_research_notes(
                 logger.warning("Invalid external research metadata on page %s", page_id)
         if block_type == "bulleted_list_item" and in_factual_points and text:
             notes["factual_points"].append(text[:1800])
+        elif block_type == 'bulleted_list_item' and note_section.startswith('Research Limitations'):
+            notes['research_limitations'].append(text[:1800])
+        elif block_type == 'bulleted_list_item' and note_section.startswith('Editorial Implications'):
+            notes['editorial_implications'].append(text[:1800])
 
-    for block in blocks:
+    for block in readable_blocks:
         try:
             refresh = refresh_block_research(block)
             if refresh:
@@ -373,6 +393,14 @@ def _load_research_notes(
     research = notes["external_research"]
     if research and research.verified:
         notes["factual_points"] = [fact.text for fact in research.facts]
+    else:
+        notes['factual_points'], limits, implications = split_editorial_points(notes['factual_points'])
+        notes['research_limitations'].extend(limits)
+        notes['editorial_implications'].extend(implications)
+    if research:
+        notes['research_limitations'].extend(research.limitations)
+    notes['research_limitations'] = list(dict.fromkeys(notes['research_limitations']))
+    notes['editorial_implications'] = list(dict.fromkeys(notes['editorial_implications']))
     return notes
 
 
@@ -382,6 +410,9 @@ def _empty_research_notes() -> dict[str, Any]:
         "evidence_retrieval_status": "",
         "resolved_publisher_url": "",
         "external_research": None,
+        'publication_kind': '',
+        'research_limitations': [],
+        'editorial_implications': [],
     }
 
 
@@ -407,7 +438,8 @@ def _external_context(article: DraftArticle) -> list[str]:
     research = article.external_research
     if research:
         lines.append(f"External research status: {research.status}")
-        lines.extend(f"Research limitation for human review: {item}" for item in research.limitations)
+    limitations = list(article.research_limitations) + (list(research.limitations) if research else [])
+    lines.extend(f"Research limitation of supplied material (not an institutional criticism): {item}" for item in dict.fromkeys(limitations))
     if research and research.verified:
         lines.append("The original publisher URL is the discovery reference. Attribute factual reporting to the supporting external sources below.")
         lines.extend(f"Supporting source URL: {url}" for url in supporting_urls(article))

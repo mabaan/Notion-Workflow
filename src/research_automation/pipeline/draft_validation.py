@@ -11,8 +11,10 @@ from typing import Literal
 from research_automation.models.draft import DraftArticle
 from research_automation.pipeline.images import image_identity
 from research_automation.utils.evidence import (
+    ABSTRACT_CONTENT_LIMITATION,
     FEED_CONTENT_LIMITATION,
     has_article_evidence,
+    is_abstract_content,
     is_feed_content,
     supporting_urls,
 )
@@ -201,6 +203,8 @@ def _story_sections(content: str, draft_kind: DraftKind) -> list[str]:
 def _evidence_warnings(story: str, article: DraftArticle) -> list[str]:
     status = article.evidence_retrieval_status.strip()
     research = article.external_research
+    if research is None and is_abstract_content(status):
+        return [f'{story}: {ABSTRACT_CONTENT_LIMITATION}']
     if research:
         warnings = [f"{story}: external research review — {item}" for item in research.limitations]
         if research.verified:

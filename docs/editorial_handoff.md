@@ -12,6 +12,26 @@ verbatim source statements, at most 55 words and 400 characters each. Source
 eligibility, extraction, event checks, conflicts and request limits remain intact.
 No extra model pass or provider was added.
 
+Scientific HTML extraction prefers labeled abstracts, results and discussion to
+bibliographies. Publisher genre metadata accompanies enrichment and drafting.
+An accessible abstract with no supplied body is labeled `abstract_only`, and
+optional semantic review still requires human review after a positive verdict.
+Review articles, corporate features and routine conference attendance require an
+identifiable new substantive development to qualify as news; recent publication
+alone does not establish novelty. This guidance uses the existing enrichment
+request and needs live editorial acceptance testing.
+
+Final selection applies a small event-diversity preference among comparable
+candidates sharing a distinctive named conference, summit, forum or expo. It is
+not a duplicate decision or hard cap: substantive distinct announcements retain
+their quality advantage, and scarce alternatives may leave event concentration
+unchanged. Name detection is heuristic and can miss variant event names.
+
+Queue writes normalize generated topics to the existing options read from the
+Article Queue schema. Known spelling/wording variants use an existing label;
+unknown labels are omitted with a warning. Existing overlapping options remain
+untouched and still need an owner decision before any taxonomy cleanup.
+
 Selection keeps a central point, reserves room for qualifications, history,
 implementation, scope, measured outcomes and business/policy detail, then fills
 remaining space in source order. Exact duplicates are removed. These heuristics

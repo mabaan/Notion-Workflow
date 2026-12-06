@@ -12,9 +12,11 @@ from research_automation.pipeline.editorial_review import (
     EditorialReviewResult,
 )
 from research_automation.utils.evidence import (
+    ABSTRACT_CONTENT_LIMITATION,
     authoritative_publisher_text,
     evidence_basis,
     has_article_evidence,
+    is_abstract_content,
     supporting_urls,
 )
 from research_automation.utils.evidence_selection import (
@@ -70,7 +72,9 @@ def newsletter_review_report(
         lines.extend(
             [f"  - {point}" for point in points] or ["  - No factual points available."]
         )
-        gaps = list(research.limitations) if research else []
+        gaps = list(article.research_limitations) + (list(research.limitations) if research else [])
+        if is_abstract_content(article.evidence_retrieval_status):
+            gaps.append(ABSTRACT_CONTENT_LIMITATION)
         if not has_article_evidence(article.evidence_retrieval_status, research):
             gaps.append(
                 "Research hold: obtain a dated, usable source before editorial inclusion. No approval or rejection status has been changed."

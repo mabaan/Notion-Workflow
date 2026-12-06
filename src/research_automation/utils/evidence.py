@@ -1,6 +1,7 @@
 """Evidence provenance shared by enrichment, Research Notes, and drafting."""
 
 FEED_CONTENT_STATUS = "feed_content"
+ABSTRACT_CONTENT_LIMITATION = 'Publisher abstract only; full article body was not available in the supplied HTML. Do not infer results or methods beyond the abstract.'
 FEED_CONTENT_LIMITATION = (
     "Feed-provided article content; completeness not verified. "
     "It may be an excerpt. Use only the supplied text."
@@ -18,12 +19,18 @@ def has_article_evidence(status: str, external_research=None) -> bool:
 
     if external_research is not None:
         return external_research.verified
-    return status.strip().casefold() == "extracted" or is_feed_content(status)
+    return status.strip().casefold() == "extracted" or is_feed_content(status) or is_abstract_content(status)
+
+
+def is_abstract_content(status: str) -> bool:
+    return status.strip().casefold().replace(' ', '_') == 'abstract_only'
 
 
 def evidence_basis(article) -> str:
     if article.external_research and article.external_research.verified:
         return "External sources verified"
+    if article.external_research is None and is_abstract_content(article.evidence_retrieval_status):
+        return 'Publisher abstract only'
     if (
         article.external_research is None
         and article.evidence_retrieval_status.strip().casefold() == "extracted"

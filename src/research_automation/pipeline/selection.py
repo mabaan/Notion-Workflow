@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC
-import re
 from typing import Any
 
 from research_automation.config import Settings
@@ -253,7 +253,7 @@ def _select_tier(
                 TARGET_REGION_ORDER.index(value),
             ),
         )
-        winner = sorted(eligible_by_region[region], key=_final_rank_sort)[0]
+        winner = min(eligible_by_region[region], key=lambda item: _diversity_rank(item, [*protected_winners, *winners], weekly_state.existing_titles))
         winners.append(winner)
         state.region_counts[region] = state.region_counts.get(region, 0) + 1
         key = winner.article.publisher_key
@@ -265,9 +265,9 @@ def _select_tier(
     # Coverage has had first claim on every slot. Only already-qualified
     # candidates enter this pass; classifier scores never establish eligibility.
     if allow_regional_overflow:
-        for candidate in sorted(remaining, key=_final_rank_sort):
-            if len(winners) >= run_limit:
-                break
+        while remaining and len(winners) < run_limit:
+            candidate = min(remaining, key=lambda item: _diversity_rank(item, [*protected_winners, *winners], weekly_state.existing_titles))
+            remaining = [item for item in remaining if item is not candidate]
             if state.publisher_counts.get(candidate.article.publisher_key, 0) >= publisher_cap:
                 continue
             if any(same_candidate_event(candidate, winner) for winner in winners):
@@ -430,6 +430,35 @@ def _final_rank_sort(candidate: CandidateResult) -> tuple:
         -(_aware_utc(published).timestamp() if published else 0),
         candidate.article.canonical_url,
     )
+
+
+def _event_contexts(text: str) -> set[str]:
+    """Named umbrella events, not a same-transaction/duplicate assertion."""
+    keys = set()
+    for name in re.findall(r'\b(?:[A-Z][A-Za-z]*(?:[- ][A-Z][A-Za-z]*){0,5}) (?:Conference|Summit|Forum|Expo)\b', text):
+        tokens = [token.casefold() for token in name.split() if token not in {'The', 'A', 'An', 'At'}]
+        # Generic UN Conference or Regional Forum is not a distinctive event name.
+        if len(tokens) >= 3:
+            keys.add(' '.join(tokens))
+    return keys
+
+
+def _candidate_contexts(candidate):
+    article = candidate.article
+    enrichment = candidate.enrichment
+    return _event_contexts(' '.join([article.title, enrichment.summary if enrichment else '',
+                                    *(enrichment.factual_points if enrichment else [])]))
+
+
+def _diversity_rank(candidate, chosen, existing_titles):
+    contexts = _candidate_contexts(candidate)
+    repeated = sum(bool(contexts & _candidate_contexts(other)) for other in chosen)
+    chosen_titles = {other.article.title for other in chosen}
+    repeated += sum(bool(contexts & _event_contexts(title)) for title in existing_titles if title not in chosen_titles)
+    rank = _final_rank_sort(candidate)
+    # A modest preference among comparable stories; no hard cap or exclusion.
+    # High-value distinct announcements retain their quality advantage.
+    return (rank[0] + min(6, repeated * 3), *rank[1:])
 
 
 def _editorial_significance(enriched) -> int:

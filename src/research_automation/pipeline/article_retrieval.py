@@ -36,6 +36,7 @@ class ArticleRetrievalResult:
     evidence_retrieval_status: str
     article_text: str = ""
     source_publication_date: str = ""
+    publication_kind: str = ""
 
 
 @dataclass
@@ -144,7 +145,8 @@ class ArticleRetriever:
             final_url,
             html,
         )
-        extracted = _extract_article_text(html, canonical_url)
+        scientific = _scientific_text(html)
+        extracted = scientific[0] if scientific is not None else _extract_article_text(html, canonical_url)
         text = normalize_whitespace(extracted or "")
         if len(text) < self.minimum_text_chars:
             return ArticleRetrievalResult(
@@ -156,9 +158,10 @@ class ArticleRetriever:
         return ArticleRetrievalResult(
             canonical_url=canonical_url,
             url_resolution_status=resolution_status,
-            evidence_retrieval_status="extracted",
+            evidence_retrieval_status="abstract_only" if scientific and scientific[1] == 'abstract' else "extracted",
             article_text=text[: self.max_text_chars],
             source_publication_date=_extract_publication_date(html),
+            publication_kind=_publication_kind(html),
         )
 
 
@@ -198,6 +201,7 @@ def apply_retrieval_result(
     article.url_resolution_status = result.url_resolution_status
     article.evidence_retrieval_status = result.evidence_retrieval_status
     article.article_text = result.article_text
+    article.publication_kind = getattr(result, 'publication_kind', '')
 
 
 def _read_bounded(response: httpx.Response, max_bytes: int) -> bytes:
@@ -252,12 +256,63 @@ def _redirected_publisher_url(
 
 
 def _extract_article_text(html: str, url: str) -> str:
+    scientific = _scientific_text(html)
+    if scientific is not None:
+        return scientific[0]
     try:
         summary = Document(html, url=url).summary(html_partial=True)
         tree = lxml_html.fromstring(summary)
         return " ".join(tree.itertext())
     except Exception:
         return ""
+
+
+def _publication_kind(markup: str) -> str:
+    try:
+        tree = lxml_html.fromstring(markup)
+        values = tree.xpath("//meta[@name='citation_article_type' or @name='dc.type']/@content")
+        if values:
+            value = str(values[0])
+            return {'ReviewPaper': 'Review Article', 'OriginalPaper': 'Research Article'}.get(value, value)[:80]
+    except (ValueError, etree.LxmlError):
+        pass
+    return ''
+
+
+def _scientific_text(markup: str):
+    """Prefer labeled scientific sections; never mistake a bibliography for a body.
+
+    This reads publicly supplied HTML only. A visible abstract does not grant
+    access to a paywalled body, and is explicitly labeled as partial evidence.
+    """
+    try:
+        tree = lxml_html.fromstring(markup)
+        if not tree.xpath("//meta[@name='citation_journal_title']"):
+            return None
+        selected = []
+        body_found = False
+        for title in ('Abstract', 'Results', 'Discussion', 'Introduction', 'Methods'):
+            for section in tree.xpath("//article//section[@data-title=$title]", title=title):
+                paragraphs = section.xpath('.//p')
+                for paragraph in paragraphs:
+                    value = normalize_whitespace(' '.join(paragraph.itertext()))
+                    if value:
+                        selected.append(value)
+                        body_found |= title != 'Abstract'
+        if selected:
+            return ' '.join(selected), 'body' if body_found else 'abstract'
+        # Other scientific layouts may have an explicit articleBody. Exclude
+        # references and navigation before the generic extractor sees them.
+        bodies = tree.xpath("//*[@itemprop='articleBody']")
+        if bodies:
+            for node in bodies[0].xpath(".//section[@data-title='References']|.//nav|.//aside"):
+                node.drop_tree()
+            return ' '.join(bodies[0].itertext()), 'body'
+        if tree.xpath("//article//section[@data-title='References']"):
+            return '', 'abstract'
+    except (ValueError, etree.LxmlError):
+        return None
+    return None
 
 
 def _extract_publication_date(markup: str) -> str:
@@ -267,7 +322,8 @@ def _extract_publication_date(markup: str) -> str:
         tree = lxml_html.fromstring(markup)
         values = tree.xpath(
             "//meta[@property='article:published_time' or @name='datePublished' "
-            "or @itemprop='datePublished' or @name='pubdate']/@content | "
+            "or @itemprop='datePublished' or @name='pubdate' or @name='dcterms.date' "
+            "or @name='citation_online_date' or @name='citation_publication_date']/@content | "
             "//time[@itemprop='datePublished']/@datetime"
         )
 
@@ -292,7 +348,10 @@ def _extract_publication_date(markup: str) -> str:
             try:
                 return datetime.fromisoformat(value.strip().replace('Z', '+00:00')).isoformat()
             except ValueError:
-                continue
+                try:
+                    return datetime.strptime(value.strip(), '%Y/%m/%d').date().isoformat()
+                except ValueError:
+                    continue
     except (ValueError, etree.LxmlError):
         return ""
     return ""

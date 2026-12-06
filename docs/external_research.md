@@ -34,9 +34,11 @@ authentication and response shape follow the provider documentation.
 
 ## Verification and limits
 
-Queries retain the headline's entities, amounts and event wording, with the
-publication month/year when known. The first query requests an official
-announcement. A second query runs only when the initial search has no useful
+Queries retain the headline's entities, amounts and event wording, removing the
+publisher suffix. The first query requests an official announcement without a
+month constraint, so earlier primary coverage is discoverable across a month
+boundary. The second includes the coverage month/year when known and runs only
+when the initial search has no useful
 facts and article/run limits allow it.
 
 Candidates are ordered by recognized official sources, established reporting,
@@ -58,7 +60,11 @@ draft generation retain their existing API settings. External research adds no
 correction loop; [optional newsletter verification/correction](editorial_verification.md)
 is a separate opt-in stage.
 
-The verifier selects short complete sentences from retrieved text. Deterministic
+The existing verifier selects IDs from a bounded list of complete source
+statements; the application resolves those IDs to exact text. Legacy `facts`
+responses remain readable. Honorifics such as `Dr.` do not split a statement,
+and an adjacent announcement dateline is retained when it fits the same limits.
+Deterministic
 checks require exact source support and sentence boundaries so a statement cannot
 drop an opening qualifier such as “up to.” Each source and the combined story
 contribute at most 360 words, each point at most 55 words and 400 characters, and
@@ -81,6 +87,28 @@ draft claims correct.
 
 ## Research Notes and downstream use
 
+Machine-readable JSON is nested under a closed-by-default Notion toggle titled
+**Technical metadata (automation only)**. Visible notes retain facts, supporting
+URLs and research limitations. Derived implications are labeled as analysis;
+missing-evidence statements are separated from factual points. Readers fetch the
+toggle's children, join split rich-text items and still accept legacy top-level
+JSON. No additional database property is required. Existing live records are not
+automatically migrated.
+
+Bounded diagnostics record queries, returned URLs, request count, retrieval
+status, publication metadata, extracted-text hash, six event checks and evidence
+selection/rejection counts. They survive in the technical metadata and local
+candidate audit, including for unselected candidates. They are excluded from
+model evidence context. Full source bodies and raw provider exceptions are not
+added to Notion or candidate audits. A missing historical trace cannot establish
+why an earlier run failed.
+
+Explicit `dcterms.date` and scientific citation publication metadata are parsed;
+modified dates are not substituted. A date in an event statement can establish
+event timing without establishing source publication timing. All six event
+checks must still explicitly pass, with no unresolved conflicts. An earlier
+primary announcement alone neither proves nor invalidates an event match.
+
 No database property changes are required. The original URL, source relation and
 publisher retrieval status retain their existing meaning. Research Notes show
 the publisher, evidence basis, concise facts with source URLs, alternative
@@ -91,8 +119,9 @@ are kept out of Research Notes.
 The same bounded allowance survives enrichment, Notes and reads rather than being
 truncated to eight. Full publisher bodies remain excluded from Notion.
 
-The evidence basis is one of Publisher article extracted, Publisher feed content,
-External sources verified, Metadata or snippet only, and No usable evidence.
+The evidence basis is one of Publisher article extracted, Publisher abstract only,
+Publisher feed content, External sources verified, Metadata or snippet only,
+and No usable evidence.
 An AGBI fetch failure can therefore coexist with External sources verified.
 
 Newsletter and social prompts receive the same verified facts and supporting
@@ -143,7 +172,7 @@ default it prints results. It can incur provider charges even without `--apply`.
 ```
 
 After reviewing the result and authorizing writes, add `--apply` to upsert one
-automation-marked JSON research block. It requires verified alternative evidence.
+automation-marked JSON research block inside the technical toggle. It requires verified alternative evidence.
 Existing properties, approval, URL, source relation and all other page content
 are preserved. The original Research Notes remain as history, and the reader
 uses the managed refresh for current evidence. Editors can inspect its original
@@ -153,7 +182,11 @@ status, source list, facts and qualifications together.
 .\.venv\Scripts\python.exe -X utf8 scripts\backfill_article_evidence.py EXISTING_PAGE_ID --apply
 ```
 
-Retries read the managed block ID before appending and update it in place. A
+Retries read the managed block ID before appending and update its nested code in
+place. An authorized refresh of legacy marked metadata appends the replacement
+toggle before removing the old code, preserving evidence across an interrupted
+migration. Only explicitly marked refresh blocks are cleaned up; human siblings
+are preserved. A
 retry also removes duplicate blocks carrying the exact automation marker. The
 Notion API has no cross-client transaction for concurrent appends, so run one
 backfill command per page at a time.

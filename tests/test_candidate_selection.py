@@ -1,5 +1,5 @@
-from datetime import datetime, timedelta
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,12 +9,17 @@ from research_automation.config import Settings
 from research_automation.models.article import Article, EnrichedArticle
 from research_automation.pipeline import candidate_ranking as ranking
 from research_automation.pipeline.article_retrieval import ArticleRetrievalResult
-from research_automation.pipeline.candidate_audit import build_candidate_audit, write_candidate_audit
+from research_automation.pipeline.candidate_audit import (
+    build_candidate_audit,
+    write_candidate_audit,
+)
 from research_automation.pipeline.ingestion import _merge_evaluations
 from research_automation.pipeline.relevance import matched_direct_mission_signals
-from research_automation.pipeline.selection import WeeklyQueueState, select_final_candidates
+from research_automation.pipeline.selection import (
+    WeeklyQueueState,
+    select_final_candidates,
+)
 from research_automation.utils.hashing import build_url_hash
-
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "candidate_selection.json").read_text(encoding="utf-8"))
 NOW = datetime.fromisoformat(FIXTURE["now"])
@@ -225,8 +230,15 @@ def test_audit_tracks_phase_reconsideration_and_excludes_content(tmp_path, monke
     _, report = run_comparison(legacy=False, monkeypatch=monkeypatch)
     for result in report.evaluation.results:
         result.article.article_text = "PRIVATE FULL BODY"
+    from research_automation.models.evidence import ExternalResearch
+    report.evaluation.results[0].article.external_research = ExternalResearch(
+        "https://publisher.example/story", "blocked", diagnostics=[{
+            "stage": "search", "query": "bank official announcement", "candidate_urls": [],
+        }],
+    )
     audit = build_candidate_audit(report)
     assert audit["unique_input_candidates"] == 11
+    assert audit["candidates"][0]["external_research"]["diagnostics"][0]["stage"] == "search"
     assert audit["evaluation_records"] == 15
     assert audit["reconsidered_across_phases"] == 4
     assert sum(row["enrichment_attempted"] for row in audit["candidates"]) == 8

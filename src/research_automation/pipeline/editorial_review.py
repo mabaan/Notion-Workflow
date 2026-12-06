@@ -24,6 +24,7 @@ from research_automation.utils.evidence import (
     authoritative_publisher_text,
     evidence_basis,
     has_article_evidence,
+    is_abstract_content,
     supporting_urls,
 )
 
@@ -155,7 +156,9 @@ def authoritative_evidence(articles: list[DraftArticle]) -> list[dict]:
                 for n, fact in enumerate(facts, 1)
             ],
             "source_urls": supporting_urls(article),
-            "limitations": research.limitations if research else [],
+            "limitations": list(dict.fromkeys([*article.research_limitations, *(research.limitations if research else [])])),
+            'publication_kind': article.publication_kind,
+            'abstract_only': is_abstract_content(article.evidence_retrieval_status),
             "publisher_text": publisher_text,
         }
         if not has_article_evidence(article.evidence_retrieval_status, research):
@@ -465,6 +468,9 @@ def review_newsletter(
             for claim in issues
         )
         limited = any(record.get("metadata_only") for record in evidence)
+        abstract_only = any(record.get('abstract_only') for record in evidence)
+        if abstract_only:
+            result.warnings.append('At least one source is an abstract only; full-source human review is required.')
         if limited:
             result.warnings.append(
                 "Evidence remains limited to metadata for at least one story; human source review is required."
@@ -477,6 +483,7 @@ def review_newsletter(
         if (
             not issues
             and not limited
+            and not abstract_only
             and not derived_only
             and not _blocking_warnings(result.warnings)
         ):

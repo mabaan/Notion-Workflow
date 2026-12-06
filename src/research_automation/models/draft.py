@@ -30,3 +30,6 @@ class DraftArticle:
     external_research: ExternalResearch | None = None
     published_date: datetime | None = None
     publisher_text: str = ""
+    publication_kind: str = ""
+    research_limitations: list[str] = field(default_factory=list)
+    editorial_implications: list[str] = field(default_factory=list)
