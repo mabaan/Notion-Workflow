@@ -61,3 +61,13 @@ def authoritative_publisher_text(article) -> str:
     if article.external_research is not None or not has_article_evidence(article.evidence_retrieval_status):
         return ""
     return getattr(article, "publisher_text", "")[:12000]
+
+
+def factual_evidence_text(article) -> str:
+    """Evidence for checks; generated summaries/commentary cannot corroborate claims."""
+    research = article.external_research
+    if research is not None:
+        return '\n'.join(fact.text for fact in research.facts) if research.verified else ''
+    if not has_article_evidence(article.evidence_retrieval_status):
+        return ''
+    return authoritative_publisher_text(article) or '\n'.join(article.factual_points)

@@ -4,6 +4,10 @@ This is a human-assisted research and drafting workflow. Article approval select
 eligible inputs; it does not approve the generated wording. The team approves the
 final newsletter after checking claims, sources and editorial quality.
 
+See [the supervised pilot runbook](pilot_runbook.md) for the pre-merge fixes,
+publication-window decision, migration precautions, exact opt-in commands and
+rollback instructions. These are future operator instructions, not rollout approval.
+
 ## Evidence and house style
 
 Rich sources can supply up to 12 distinct points within 360 words per story;

@@ -348,7 +348,7 @@ def test_preview_reports_legacy_fallback_honestly(monkeypatch, tmp_path) -> None
     )
     assert "Research Notes: No" in summary
     assert "Evidence status: Not available (legacy entry)" in summary
-    assert "legacy summary fallback" in summary
+    assert "Summaries cannot supply missing facts" in summary
     assert "not evidence-grounded generation" in summary
 
 
@@ -540,6 +540,7 @@ def test_evidence_refresh_reports_retrieval_failure_as_legacy_fallback(
 
         def enrich_article(self, article):
             assert not article.article_text
+            assert not article.snippet  # Stored summaries must not become source excerpts.
             return EnrichedArticle(
                 summary=article.snippet,
                 why_it_matters="",
@@ -577,11 +578,12 @@ def test_evidence_refresh_reports_retrieval_failure_as_legacy_fallback(
         output=lambda _: None,
     )
 
-    assert all("Limited points from available feed context" in value for value in contexts)
+    assert all("obtain evidence or hold the story" in value for value in contexts)
+    assert all("Limited point retained from the legacy summary." not in value for value in contexts)
     assert all("Factual evidence (primary" not in value for value in contexts)
     report = next(path for path in paths if path.name == "evidence_report.md").read_text(
         encoding="utf-8"
     )
     assert "Evidence retrieval status: blocked" in report
     assert "Full-article evidence used: No" in report
-    assert "Publisher blocked retrieval; enrichment used legacy summary context only" in report
+    assert "Publisher blocked retrieval; source evidence is missing" in report

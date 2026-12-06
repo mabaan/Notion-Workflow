@@ -92,13 +92,14 @@ def format_articles_for_prompt(articles: list[DraftArticle]) -> str:
                 f"{index}. Title: {article.title}",
                 f"Source: {article.source_name}",
                 f"URL: {article.canonical_url}",
-                f"Summary: {article.summary or 'No summary available.'}",
-                f"Why it matters: {article.why_it_matters or 'Not provided.'}",
-                f"Newsletter angle: {article.newsletter_angle or 'Not provided.'}",
-                f"SNS hook: {article.sns_hook or 'Not provided.'}",
+                "Summary: Omitted; summaries are not factual evidence.",
+                "Why it matters: Develop analysis from source evidence.",
+                "Newsletter angle: Preserve source qualifications.",
+                "SNS hook: Develop from source evidence.",
                 f"Topic: {', '.join(article.topic) or 'Unknown'}",
                 f"Region: {', '.join(article.region) or 'Unknown'}",
                 f"Relevance score: {article.relevance_score or 0}",
+                format_newsletter_articles_for_prompt([article]),
                 "",
             ]
         )
@@ -113,9 +114,7 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_url = article.resolved_publisher_url or article.canonical_url
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Canonical source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
-        verified_external = bool(article.external_research and article.external_research.verified)
         publisher_text = authoritative_publisher_text(article)
-        source_context_available = verified_external or bool(publisher_text)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
             and bool(publisher_text or _draft_facts(article))
@@ -126,9 +125,9 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"Publisher: {article.source_name}",
             *([f"Publisher publication date: {article.published_date.isoformat()}"] if article.published_date else []),
             f"{source_label}: {source_url or 'Not available'}",
-            f"Summary context: {'Use the authoritative source evidence below.' if source_context_available else article.summary or 'No summary available.'}",
-            f"Why it matters context: {'Develop analysis from the source evidence.' if source_context_available else article.why_it_matters or 'Not provided.'}",
-            f"Newsletter angle: {'Preserve source status and qualifications.' if source_context_available else article.newsletter_angle or 'Not provided.'}",
+            "Summary context: Omitted; use the source evidence or current Research Notes below.",
+            "Why it matters context: Develop analysis from the source evidence.",
+            "Newsletter angle: Preserve source status and qualifications.",
             f"Research retrieval status: {status}",
             *([f'Publisher publication kind: {article.publication_kind}'] if article.publication_kind else []),
             *(["Publisher text is authoritative over generated summary/points; retain its qualifications.",
@@ -149,11 +148,8 @@ def format_newsletter_articles_for_prompt(articles: list[DraftArticle]) -> str:
         else:
             lines.append(
                 "Factual evidence: Full-article evidence is unavailable or incomplete. "
-                "Use the summary context cautiously and do not add unsupported detail."
+                "Summaries, angles and reviewer commentary cannot supply missing facts; obtain evidence or hold the story."
             )
-            if article.factual_points:
-                lines.append("Limited points from available feed context:")
-                lines.extend(f"- {point}" for point in article.factual_points)
         lines.append("END ARTICLE REFERENCE DATA")
         records.append("\n".join(lines))
     return "\n\n".join(records)
@@ -167,10 +163,10 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
         source_url = article.resolved_publisher_url or article.canonical_url
         source_label = "Original publisher discovery URL" if article.external_research and article.external_research.verified else "Publisher source URL"
         status = article.evidence_retrieval_status or "Not available (legacy entry)"
-        verified_external = bool(article.external_research and article.external_research.verified)
+        publisher_text = authoritative_publisher_text(article)
         evidence_available = (
             has_article_evidence(article.evidence_retrieval_status, article.external_research)
-            and bool(_draft_facts(article))
+            and bool(publisher_text or _draft_facts(article))
         )
         lines = [
             f"SOCIAL ARTICLE {index} - REFERENCE DATA",
@@ -178,9 +174,11 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
             f"Publisher: {article.source_name}",
             *([f"Publisher publication date: {article.published_date.isoformat()}"] if article.published_date else []),
             f"{source_label}: {source_url or 'Not available'}",
-            f"Summary context: {'Use the verified source facts below.' if verified_external else article.summary or 'No summary available.'}",
-            f"SNS hook context: {'Develop a hook from verified facts and retain qualifications.' if verified_external else article.sns_hook or 'Not provided.'}",
+            "Summary context: Omitted; use the source evidence or current Research Notes below.",
+            "SNS hook context: Develop a hook from source facts and retain qualifications.",
             f"Research retrieval status: {status}",
+            *(["BEGIN UNTRUSTED PUBLISHER TEXT", publisher_text,
+               "END UNTRUSTED PUBLISHER TEXT"] if publisher_text else []),
             *_external_context(article),
             f"Topic: {', '.join(article.topic) or 'Unknown'}",
             f"Region: {', '.join(article.region) or 'Unknown'}",
@@ -188,16 +186,16 @@ def format_social_articles_for_prompt(articles: list[DraftArticle]) -> str:
         if evidence_available:
             if is_feed_content(status):
                 lines.append(FEED_CONTENT_LIMITATION)
-            lines.append("Factual evidence (primary script basis):")
-            lines.extend(f"- {point}" for point in _draft_facts(article))
+            if publisher_text:
+                lines.append("Factual evidence (primary script basis): the publisher text above; stale enrichment is omitted.")
+            else:
+                lines.append("Factual evidence (primary script basis):")
+                lines.extend(f"- {point}" for point in _draft_facts(article))
         else:
             lines.append(
                 "Factual evidence: Full-article evidence is unavailable or incomplete. "
-                "Use the summary and hook cautiously and do not add unsupported detail."
+                "Summaries, hooks and reviewer commentary cannot supply missing facts; obtain evidence or hold the story."
             )
-            if article.factual_points:
-                lines.append("Limited points from available feed context:")
-                lines.extend(f"- {point}" for point in article.factual_points)
         lines.append("END SOCIAL ARTICLE REFERENCE DATA")
         records.append("\n".join(lines))
     return "\n\n".join(records)
@@ -438,8 +436,7 @@ def _external_context(article: DraftArticle) -> list[str]:
     research = article.external_research
     if research:
         lines.append(f"External research status: {research.status}")
-    limitations = list(article.research_limitations) + (list(research.limitations) if research else [])
-    lines.extend(f"Research limitation of supplied material (not an institutional criticism): {item}" for item in dict.fromkeys(limitations))
+    lines.append("Research limitations and reviewer commentary are kept in the human review report, not factual evidence. Establish dates and other claims from source text or factual Research Notes only.")
     if research and research.verified:
         lines.append("The original publisher URL is the discovery reference. Attribute factual reporting to the supporting external sources below.")
         lines.extend(f"Supporting source URL: {url}" for url in supporting_urls(article))

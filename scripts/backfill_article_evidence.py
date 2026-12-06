@@ -41,7 +41,7 @@ def main():
         draft.source_name,
         "",
         published_date=draft.published_date,
-        snippet=draft.summary,
+        snippet='',  # Do not promote stored enrichment to original-source metadata.
     )
     apply_retrieval_result(article, ArticleRetriever().retrieve(article))
     llm = LlmClient(

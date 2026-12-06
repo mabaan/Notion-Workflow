@@ -36,6 +36,7 @@ def newsletter_review_report(
         "## Newsletter editorial review",
         "",
         "Generated draft: human editorial approval is still required.",
+        "Research limitations and automatic review comments are non-authoritative reviewer notes. Check their assertions against the sources; they cannot establish new facts.",
     ]
     status = editorial.status if editorial else "disabled"
     lines.append(

@@ -31,6 +31,10 @@ Each story block can use only that story's evidence. Front matter and closing ca
 with accurate attribution. Reject cross-story transfer of facts, geographies, figures or outcomes.
 Full publisher_text takes priority over generated factual points. Exact externally verified facts
 take priority over summaries or angles. Metadata-only records support only their limited statements.
+Summaries, angles, research limitations, deterministic warning commentary and reviewer opinions
+cannot independently establish a fact. A claimed signing date needs an explicit source statement;
+an event start date or reviewer interpretation cannot supply it. Current factual Research Notes
+take precedence over stored enrichment when a full publisher body is not supplied.
 Missing retrieval or metadata cannot establish institutional opacity or absent public disclosure.
 A retrieval limitation is also not evidence of inadequate governance, failed disclosure or
 information not being published elsewhere. Apply this rule to headlines, teasers and analysis too.

@@ -13,6 +13,7 @@ from research_automation.pipeline.images import image_identity
 from research_automation.utils.evidence import (
     ABSTRACT_CONTENT_LIMITATION,
     FEED_CONTENT_LIMITATION,
+    factual_evidence_text,
     has_article_evidence,
     is_abstract_content,
     is_feed_content,
@@ -212,7 +213,7 @@ def _evidence_warnings(story: str, article: DraftArticle) -> list[str]:
         warnings.append(f"{story}: external research {research.status}; use metadata cautiously and allow a shorter draft.")
         return warnings
     if not status and not article.factual_points:
-        return [f"{story}: Research Notes are missing; checks rely on the summary only."]
+        return [f"{story}: Research Notes are missing; summaries cannot support factual claims. Obtain source evidence."]
     if not has_article_evidence(status):
         return [
             f"{story}: evidence retrieval status is {status or 'unknown'}; "
@@ -267,8 +268,7 @@ def _number_warnings(
     article: DraftArticle,
     draft_kind: DraftKind,
 ) -> list[str]:
-    research = article.external_research
-    evidence = "\n".join(fact.text for fact in research.facts) if research and research.verified else article.publisher_text or "\n".join([*article.factual_points, article.summary])
+    evidence = factual_evidence_text(article)
     if article.published_date:
         evidence += '\nPublisher publication date: ' + article.published_date.strftime('%B %d, %Y')
     supported = _numeric_claims(evidence)
@@ -282,7 +282,7 @@ def _number_warnings(
         reported.add(key)
         warnings.append(
             f"{story}: numerical claim \"{claim.display}\" was not matched to "
-            "this article's factual points or summary; review it as a possible mismatch."
+            "this article's source evidence or Research Notes; review it as a possible mismatch."
         )
     return warnings
 
@@ -593,8 +593,7 @@ def signature_date_warnings(text: str, article: DraftArticle) -> list[str]:
                     continue
         return found
 
-    research = article.external_research
-    evidence = ' '.join(fact.text for fact in research.facts) if research and research.verified else article.publisher_text or ' '.join(article.factual_points)
+    evidence = factual_evidence_text(article)
     if dates(text) - dates(evidence):
         return ['A signature date lacks an explicit dated signature statement in the supplied source; distinguish it from publication or announcement timing.']
     return []

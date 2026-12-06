@@ -418,7 +418,7 @@ def _refresh_preview_evidence(
             canonical_url=retrieval_url,
             source_name=draft_article.source_name,
             source_page_id="",
-            snippet=draft_article.summary,
+            snippet='',  # Stored enrichment is not an original publisher/feed excerpt.
             region=list(draft_article.region),
             topic_focus=list(draft_article.topic),
             published_date=draft_article.published_date,
@@ -527,12 +527,12 @@ def _source_limitation(
             return "No retrieval limitation identified; facts came from extracted article text."
         return "Article text was extracted, but enrichment returned no factual points."
     if retrieval_status.casefold() == "blocked":
-        return "Publisher blocked retrieval; enrichment used legacy summary context only."
+        return "Publisher blocked retrieval; source evidence is missing. Hold factual reporting for human research."
     if retrieval_status.casefold() == "insufficient_content":
-        return "Publisher page lacked sufficient extractable text; legacy summary fallback used."
+        return "Publisher page lacked sufficient extractable text; hold factual reporting for human research."
     return (
         f"Full article text was unavailable ({retrieval_status or 'unknown status'}); "
-        "enrichment used legacy summary context only."
+        "hold factual reporting for human research."
     )
 
 
@@ -678,7 +678,7 @@ def _preview_summary(
                 "",
                 "## Important limitation",
                 "All selected articles lack Research Notes. This preview evaluates only "
-                "the legacy summary fallback, not evidence-grounded generation.",
+                "missing source evidence, not evidence-grounded generation. Summaries cannot supply missing facts; hold for human research.",
             ]
         )
     return "\n".join(lines).strip() + "\n"

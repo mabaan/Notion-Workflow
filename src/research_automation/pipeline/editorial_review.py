@@ -135,7 +135,8 @@ def authoritative_evidence(articles: list[DraftArticle]) -> list[dict]:
         facts = (
             [fact.text for fact in research.facts]
             if external
-            else ([] if publisher_text else article.factual_points)
+            else ([] if publisher_text or not has_article_evidence(article.evidence_retrieval_status, research)
+                  else article.factual_points)
         )
         record = {
             "story_id": story_id,
@@ -156,14 +157,12 @@ def authoritative_evidence(articles: list[DraftArticle]) -> list[dict]:
                 for n, fact in enumerate(facts, 1)
             ],
             "source_urls": supporting_urls(article),
-            "limitations": list(dict.fromkeys([*article.research_limitations, *(research.limitations if research else [])])),
             'publication_kind': article.publication_kind,
             'abstract_only': is_abstract_content(article.evidence_retrieval_status),
             "publisher_text": publisher_text,
         }
         if not has_article_evidence(article.evidence_retrieval_status, research):
             record["metadata_only"] = True
-            record["metadata_summary"] = article.summary
         elif not external and not publisher_text:
             record["derived_notes_only"] = True
         records.append(record)
@@ -317,6 +316,12 @@ def _blocking_warnings(warnings):
     ]
 
 
+def _model_validation_warnings(content, articles):
+    # Keep commentary in the human audit, not the review/correction evidence.
+    return [warning for warning in validate_newsletter_draft(content, articles)
+            if ': external research review — ' not in warning]
+
+
 def review_newsletter(
     content: str, articles: list[DraftArticle], settings: Settings, llm
 ) -> EditorialReviewResult:
@@ -403,7 +408,7 @@ def review_newsletter(
             ],
             "evidence": evidence,
             "blocks": [asdict(block) for block in blocks],
-            "deterministic_warnings": validate_newsletter_draft(text, articles),
+            "deterministic_warnings": _model_validation_warnings(text, articles),
         }
         payload = _parse_review(request("verify", data), blocks, evidence)
         for block in blocks:
@@ -454,8 +459,9 @@ def review_newsletter(
             data = {
                 "evidence": evidence,
                 "blocks": [asdict(block) for block in blocks],
-                "findings": issues,
-                "deterministic_warnings": validate_newsletter_draft(content, articles),
+                "findings": [{key: claim[key] for key in ('block_id', 'quote', 'verdict', 'evidence_ids')}
+                             for claim in issues],
+                "deterministic_warnings": _model_validation_warnings(content, articles),
             }
             patches = request("correct", data)
             candidate = _apply_corrections(content, blocks, patches, issues, articles)

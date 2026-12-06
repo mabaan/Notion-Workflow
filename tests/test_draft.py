@@ -11,7 +11,6 @@ from research_automation.pipeline.draft import (
     load_weekly_draft_articles,
 )
 
-
 PROMPTS_DIR = (
     Path(__file__).resolve().parents[1] / "src" / "research_automation" / "prompts"
 )
@@ -155,7 +154,7 @@ def test_newsletter_prompt_uses_facts_and_prefers_resolved_publisher_url() -> No
     assert "https://news.google.com" not in prompt_context
 
 
-def test_legacy_article_without_research_notes_uses_safe_summary_fallback() -> None:
+def test_legacy_article_without_research_notes_cannot_use_summary_as_evidence() -> None:
     notion = FakeNotion([_article_page()], {"article-1": []})
 
     article = load_weekly_draft_articles(
@@ -169,11 +168,12 @@ def test_legacy_article_without_research_notes_uses_safe_summary_fallback() -> N
     assert article.factual_points == []
     assert article.evidence_retrieval_status == ""
     assert "Research retrieval status: Not available (legacy entry)" in prompt_context
-    assert "Use the summary context cautiously" in prompt_context
+    assert "obtain evidence or hold the story" in prompt_context
+    assert article.summary not in prompt_context
     assert article.canonical_url in prompt_context
 
 
-def test_failed_extraction_is_labeled_and_uses_cautious_fallback() -> None:
+def test_failed_extraction_cannot_promote_derived_points_to_evidence() -> None:
     article = DraftArticle(
         title="Sharjah plans additional water infrastructure",
         source_name="Water News",
@@ -191,8 +191,9 @@ def test_failed_extraction_is_labeled_and_uses_cautious_fallback() -> None:
 
     assert "Research retrieval status: Blocked" in prompt_context
     assert "Full-article evidence is unavailable or incomplete" in prompt_context
-    assert "Limited points from available feed context:" in prompt_context
-    assert "planned and is not yet operational" in prompt_context
+    assert "obtain evidence or hold the story" in prompt_context
+    assert article.factual_points[0] not in prompt_context
+    assert article.summary not in prompt_context
     assert "primary reporting basis" not in prompt_context
 
 
@@ -266,8 +267,9 @@ def test_social_legacy_and_blocked_evidence_fallbacks_are_explicit() -> None:
     assert "Research retrieval status: Not available (legacy entry)" in context
     assert "Research retrieval status: Blocked" in context
     assert context.count("Full-article evidence is unavailable or incomplete") == 2
-    assert "Limited points from available feed context:" in context
-    assert "The announced capacity is planned, not operational." in context
+    assert context.count("obtain evidence or hold the story") == 2
+    assert blocked.factual_points[0] not in context
+    assert legacy.summary not in context and blocked.summary not in context
 
 
 def test_social_evidence_formatter_leaves_newsletter_context_unchanged() -> None:
@@ -289,7 +291,8 @@ def test_social_evidence_formatter_leaves_newsletter_context_unchanged() -> None
 
     assert newsletter_context.startswith("ARTICLE 1 - REFERENCE DATA")
     assert "Factual evidence (primary reporting basis):" in newsletter_context
-    assert "Newsletter angle: Utility-scale expansion" in newsletter_context
+    assert "Utility-scale expansion" not in newsletter_context
+    assert article.factual_points[0] in newsletter_context
     assert "SNS hook context:" not in newsletter_context
     assert "1. Title: Iraq negotiates solar expansion" in legacy_context
 

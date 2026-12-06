@@ -130,6 +130,13 @@ link, if included, needs an explicit discovery-origin label. External numerical
 validation checks the verified facts instead of relying on a potentially stale
 summary. Legacy Research Notes continue to parse.
 
+Generated limitations and diagnostics are retained for human review but excluded
+from enrichment, subsequent-source verification and draft factual context.
+Stored summaries/angles/hooks cannot supply independent claims; current publisher
+Research Notes take precedence even without a persisted full body. Optional
+review/correction uses source evidence rather than a reviewer's narrative reason.
+See [pilot operation and migration limits](pilot_runbook.md).
+
 ## Safe local validation and preview
 
 These commands use fixtures and mocks and make no external requests.
